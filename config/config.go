@@ -183,6 +183,11 @@ type Config struct {
 	// CONTRACT: влияет ТОЛЬКО на рендеринг TUI; системные сервисы, whitelist-логика
 	// и иерархия опций SSH-доступа (A/B) не затрагиваются.
 	ShowHostIP bool `json:"show_host_ip"`
+
+	// --- GEO: автономный гео-движок (замена geoiplookup) ---
+	// Примитивы — контракт поверхностного клона config.Update соблюдён.
+	GeoAutoUpdate bool `json:"geo_auto_update"` // ежедневная проверка базы, дефолт false (по воле админа)
+	GeoUpdateHour int  `json:"geo_update_hour"` // час проверки 0..23 при авто, дефолт 3
 }
 
 // C — глобальный синглтон настроек, доступный из любой точки программы.
@@ -252,6 +257,8 @@ func LoadConfig(filePath string) error {
 	local.AnalyticsAutoRebuild = false // v8.6.2: fail-closed - автозагрузка выключена
 	local.ShowHostIP = true            // v9.0.0-pre: IP хоста в шапке отображается по умолчанию
 	local.GeoTool = "geoiplookup"
+	local.GeoAutoUpdate = false     // GEO: автообновление выключено (по воле админа)
+	local.GeoUpdateHour = 3         // GEO: час проверки по умолчанию 03:00
 	local.AglLogarchiveDir = DirLog // БЛОК 4.4: Используем константу из paths.go
 	local.BackupRootDir = "/backup"
 
@@ -284,6 +291,10 @@ func LoadConfig(filePath string) error {
 	}
 	if local.DelayVariance < 0 {
 		local.DelayVariance = 3
+	}
+	// GEO: час проверки строго 0..23; мусор → дефолт 3 (fail-safe).
+	if local.GeoUpdateHour < 0 || local.GeoUpdateHour > 23 {
+		local.GeoUpdateHour = 3
 	}
 
 	// БЛОК 4.4: централизованные фолбэки путей логов дегтярной ямы (паттерн 3.7).
@@ -381,6 +392,8 @@ func LoadConfig(filePath string) error {
 	if err := os.MkdirAll(DirLib, 0755); err != nil {
 		return fmt.Errorf(i18n.T.ConfigErrDiskGeometry, DirLib, err)
 	}
+	// GEO: каталог базы/квитанции. Сбой не фатален — geo.Start пересоздаст defensively.
+	_ = os.MkdirAll(DirGeo, 0755)
 
 	// Папка в ОЗУ /var/run/amberguard должна быть доступна (обычно создается systemd, но страхуем рантайм)
 	_ = os.MkdirAll(DirRun, 0750)

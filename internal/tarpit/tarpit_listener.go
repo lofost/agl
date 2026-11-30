@@ -42,16 +42,14 @@ import (
 	"io"
 	"math/rand"
 	"net"
-	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall" // для обеспечения работы syscall.Conn и ECONNRESET
 	"time"
 	"unsafe"
 
-	"agl/config"
 	"agl/i18n"
+	"agl/internal/geo"
 	"agl/internal/sys"
 )
 
@@ -64,80 +62,7 @@ const (
 	// некорректных значений конфигурации
 	maxDelayStep = 500
 	minDelayStep = 1
-
-	// defaultGeoTool — дефолтная утилита гео-аналитики
-	defaultGeoTool = "geoiplookup"
 )
-
-// ============================================================================
-// ГЛОБАЛЬНЫЕ ПЕРЕМЕННЫЕ
-// ============================================================================
-
-// ActiveSessions — глобальный реестр активных сессий в памяти для TUI-панели.
-// Ключ: sourcePort (int), Значение: ScannerFingerprint.
-var (
-	ipRegex = regexp.MustCompile(`[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}`)
-)
-
-// ============================================================================
-// ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
-// ============================================================================
-
-// geoStateMu защищает edge-triggered флаг деградации гео-аналитики
-// от гонок между воркерами ловушек (БЛОК 3.1).
-var geoStateMu sync.Mutex
-
-// geoDegraded — флаг деградации гео-утилиты: один WARNING на сбой,
-// один SUCCESS на восстановление, без спама на каждое подключение бота.
-var geoDegraded bool
-
-// getCountryFromGeoTool использует системные утилиты для гео-анализа.
-// Возвращает имя страны или «Unknown» при сбое.
-// БЛОК 3.1: внешний вызов через sys.RunTimeout; ошибка не игнорируется,
-// но логируется edge-triggered (это ГОРЯЧИЙ путь воркеров).
-func getCountryFromGeoTool(clientIP, geoTool string) string {
-	if geoTool == "" {
-		geoTool = defaultGeoTool
-	}
-
-	// Выполняем гео-запрос через единый интерфейс.
-	// v8.4.4: гео ушло во второй эшелон после баннера.
-	// Таймаут снижен: локальная база не требует 5 секунд,
-	// а зависший гео-процесс не должен держать воркер.
-	geoRes := sys.RunTimeout(700*time.Millisecond, geoTool, clientIP)
-
-	// Сбой внешней команды: утилита отсутствует, таймаут или nonzero exit.
-	if geoRes.Err != nil {
-		// Один WARNING на переход в деградацию — не на каждого бота.
-		geoStateMu.Lock()
-		already := geoDegraded
-		geoDegraded = true
-		geoStateMu.Unlock()
-		if !already {
-			// event=geo.lookup_failed — машинный код сбоя гео-аналитики.
-			geoRes.LogWarnIfErr("TARPIT", "GEO_LOOKUP", "event=geo.lookup_failed")
-		}
-		return "Unknown"
-	}
-
-	// Гео-утилита снова отвечает — закрываем ребро деградации одним SUCCESS.
-	geoStateMu.Lock()
-	wasDegraded := geoDegraded
-	geoDegraded = false
-	geoStateMu.Unlock()
-	if wasDegraded {
-		sys.LogAction("TARPIT", "GEO_RESTORED", "SUCCESS",
-			i18n.TrEvent("geo.restored"))
-	}
-
-	// Разбираем вывод гео-утилиты (страна — во второй части после запятой).
-	parts := strings.Split(geoRes.Stdout, ",")
-	if len(parts) >= 2 {
-		return strings.TrimSpace(parts[1]) // Очистка от лишних символов
-	}
-	// Вывод без ожидаемого формата — гео не распознано, без спама.
-	return "Unknown"
-}
 
 // TcpInfoMetrics — криминалистический слепок TCP_INFO ядра Linux.
 // Содержит как базовые метрики (MSS, RTT), так и расширенные (статус, ретрансмиты, wscale).
@@ -348,10 +273,11 @@ func handleIncomingBotCustom(conn net.Conn, tarpitID string, port int, cfg sys.T
 
 	// Гео-идентификация источника атаки — второй эшелон.
 	// Выполняется ПОСЛЕ отправки баннера.
-	countryName = "Unknown" // Теперь присваивание
-	if ipRegex.MatchString(clientIP) {
-		countryName = getCountryFromGeoTool(clientIP, config.C.GeoTool)
-	}
+	// GEO v2: автономный in-memory lookup — zero-alloc, без внешних процессов
+	// и без таймаута в 700 мс. Возвращает полное каноническое имя страны
+	// (как писал легаси geoiplookup), IPv4-mapped и IPv6 понимает сам,
+	// при отсутствии базы отдаёт "Unknown". Воркер больше не блокируется.
+	countryName = geo.LookupCountry(clientIP)
 
 	// Асинхронная публикация события старта в глобальную шину логгера.
 	LogConnectionEvent(RawConnectionEvent{

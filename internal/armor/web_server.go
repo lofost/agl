@@ -129,6 +129,14 @@ func startWebRescueServer(port int) *http.Server {
 	// Статика (/assets/*), /login, /logout доступны без сессии.
 	panelAuthMiddleware := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// ИБ: заголовки безопасности на КАЖДЫЙ ответ этого сервера —
+			// панель, канал спасения и 404. no-referrer критичен: крипто-префикс
+			// живёт в пути URL и не должен утекать по Referer через внешние
+			// ссылки и meta-refresh (атрибуция DB-IP, редирект на google.com).
+			w.Header().Set("Referrer-Policy", "no-referrer")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("X-Frame-Options", "DENY")
+
 			if !strings.HasPrefix(r.URL.Path, interfacePrefix) {
 				next.ServeHTTP(w, r)
 				return

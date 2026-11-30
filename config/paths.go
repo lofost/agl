@@ -69,6 +69,13 @@ const (
 	MarkerAutoUpdatePendingReboot = DirLib + "/agl_autoupdate_pending_reboot" // Маркер «ожидается ребут» (снимается после ребута)
 	FileAutoUpdateLock            = DirRun + "/agl_autoupdate.lock"           // Летучий flock-лок oneshot-запуска (переживает только до ребута)
 
+	// --- GEO: автономный in-memory гео-движок (read-time обогащение) ---
+	// PURPOSE: база и квитанция — данные, не конфиг. DirLib указывает на подкаталог
+	// states, поэтому DirGeo задаётся явно как sibling-каталог.
+	DirGeo            = "/var/lib/amberguard/geo"       // Каталог geo-базы и квитанции
+	FileGeoBin        = DirGeo + "/geo.bin"             // Скомпилированная база TGEO
+	FileGeoReceipt    = DirGeo + "/geo_receipt.json"    // Квитанция обновления (хэши, время, счётчики)
+	FileGeoUpdateLock = DirRun + "/agl_geo_update.lock" // flock единственности обновления (oneshot/TUI/API)
 )
 
 // ArmorServiceMarkerPath возвращает путь к квитанции брони для именованного сервиса.

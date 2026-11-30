@@ -220,6 +220,12 @@ func init() {
 		SettingsLabelAutoUpdateEnabled: "Автообновления сервера (0=выкл / 1=вкл)",
 		SettingsLabelAutoUpdateReboot:  "Авто-ребут после обновлений ядра (0=выкл / 1=вкл)",
 
+		// --- GEO: автономный гео-движок ---
+		SettingsLabelGeoAutoUpdate:   "GEO: автообновление базы (0=выкл / 1=вкл)",
+		SettingsLabelGeoUpdateHour:   "GEO: час ежедневной проверки (0-23)",
+		SettingsLabelGeoUpdateNow:    "GEO: ОБНОВИТЬ БАЗУ СЕЙЧАС",
+		ViewSettingsGeoUpdateStarted: "Обновление GEO запущено в фоне. Демоны подхватят новую базу автоматически.",
+
 		// --- internal/forensics/tarpit_report.go ---
 		ForensicsReportTitle:           "КРИМИНАЛИСТИЧЕСКАЯ ХРОНИКА ДЕГТЯРНОЙ ЯМЫ",
 		ForensicsGenDate:               "Дата генерации: %s",

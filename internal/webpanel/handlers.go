@@ -378,6 +378,14 @@ func RegisterRoutes(mux *http.ServeMux, store *analytics.Store, manager *analyti
 
 	// === v8.6.2: API для GeoPulse ===
 	mux.HandleFunc(prefix+"api/geo-pulse", func(w http.ResponseWriter, r *http.Request) {
+		if !config.C.WebHttpsPanelActive {
+			panel404Stub(w, r)
+			return
+		}
+		if r.Method != http.MethodGet {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
 		windowName := r.URL.Query().Get("window")
 		if windowName == "" {
 			windowName = "15min"
@@ -407,6 +415,14 @@ func RegisterRoutes(mux *http.ServeMux, store *analytics.Store, manager *analyti
 	})
 
 	mux.HandleFunc(prefix+"api/geo-pulse/history", func(w http.ResponseWriter, r *http.Request) {
+		if !config.C.WebHttpsPanelActive {
+			panel404Stub(w, r)
+			return
+		}
+		if r.Method != http.MethodGet {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
 		windowName := r.URL.Query().Get("window")
 		if windowName == "" {
 			windowName = "15min"
@@ -950,6 +966,10 @@ func RegisterRoutes(mux *http.ServeMux, store *analytics.Store, manager *analyti
 
 	// 6. API: Диагностика инжеста
 	mux.HandleFunc(prefix+"api/diag", func(w http.ResponseWriter, r *http.Request) {
+		if !config.C.WebHttpsPanelActive {
+			panel404Stub(w, r)
+			return
+		}
 		if r.Method != http.MethodGet {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -983,4 +1003,6 @@ func RegisterRoutes(mux *http.ServeMux, store *analytics.Store, manager *analyti
 		renderJSON(w, diag)
 	})
 
+	// GEO: статус базы и ручное обновление (за сессией панели).
+	registerGeoRoutes(mux, prefix)
 }

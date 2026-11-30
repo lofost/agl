@@ -1,8 +1,7 @@
-## `README_en.md`
+## `README.md`
 
 # Amber Guard Laboratory
 
-Amber Guard Laboratory
 Project: Autonomous defense complex for Linux hosts on Go 1.21+. Single binary `agl`, three daemon modes + interactive TUI panel.
 
 Key circuits:
@@ -12,6 +11,7 @@ Key circuits:
 - Rescue Channel (Web Rescue) — HTTPS web-knock server (pseudo-2FA), three protection levels (Options A, B, C).
 - Idle Watcher (Watcher) — incineration of temporary doors on idle timeout.
 - Server Auto-update — oneshot `apt-get dist-upgrade` via systemd timer.
+- Geo-analytics (GEO) - autonomous in-memory engine for countries/cities/ASN instead of the external `geoiplookup` utility; update under administrator control
 - Forensics and Inventory — scanning `/proc`, `ss`, correlation.
 
 Architectural principles: declarative management, fail-closed, three-factor status, layering (TUI → service → protocol), full autonomy, i18n via dictionaries, external commands exclusively via `sys.RunTimeout`, config mutations exclusively via `config.Update()`, paths via `config/paths.go`.
@@ -30,7 +30,8 @@ Amber Guard Lab. (AGL) — an autonomous defense complex for Linux hosts (Ubuntu
   - Channel is active only when matched: castling ∧ enabled HTTPS server ∧ enabled Option B.
   - Cryptographic route prefixes (12 hex characters): `/hash/rescue`, `/hash/dashboard/overview`.
 - **Idle Watcher (Watcher)** — session detection via `/var/run/utmp` and "incineration" of temporary doors on admin idle. Lifecycle follows the physical server (`web_server_enabled`); when the server is disabled, the process terminates itself. Port castling does not affect the watcher lifecycle.
-- **Forensics** — SIEM chronicle of touches and exhaustion: countries (GeoIP), behavior, extended TCP fingerprints of scanners (30 columns: MSS, RTT, retransmits, IAT statistics, read size buckets, close reason).
+- **Forensics** — SIEM chronicle of touches and exhaustion: countries (own geo engine), behavior, extended TCP fingerprints of scanners (30 columns: MSS, RTT, retransmits, IAT statistics, read size buckets, close reason). Log format unchanged: 30 fields, country names in full canonical form, using the vocabulary of previous versions.
+- Geo-analytics (GEO) - an autonomous in-memory directory of countries, cities and ASN. Replaces the external `geoiplookup` utility: there are no external processes or geolocation timeouts in the trap hot path. The database is compiled into its own binary format TGEO and updated at the will of the administrator - according to a schedule or manually.
 - **Server Auto-update (v8.4.0)** — autonomous daily OS update cycle (`apt-get dist-upgrade` in noninteractive mode), reboot necessity detection, and delayed reboot; scheduled via systemd timer, declaratively enabled from SETTINGS.
 - **Backup (v8.4.0)** — asynchronous generation of three session files (system snapshot, package list, forensics logs) with FIFO rotation under disk shortage. Targets configured via `/etc/amberguard/backup_targets.json`.
 
@@ -38,7 +39,8 @@ Amber Guard Lab. (AGL) — an autonomous defense complex for Linux hosts (Ubuntu
 - **OS:** Ubuntu 22.04+ / Debian 12+ (systemd, UFW, Netfilter)
 - **Go:** 1.21 or newer (Linux only)
 - **Privileges:** root (privileges for binding ports < 1024 and managing systemd)
-- **Optional:** `geoip-bin` + `geoip-database` (countries in logs; installed automatically on first TUI launch)
+- **Disk:** ~1 GB free for the geo-base (`geo.bin` ≈ 410 MB; for the duration of the update, double the volume for the staging build is needed)
+- **External geolocation dependencies:** none. The `geoip-bin` / `geoip-database` packages are no longer required - the countries are determined by the complex's own engine.
 
 ### Build
 ```bash
@@ -88,6 +90,7 @@ agl --version      # Version and build timestamp
 agl --info         # Interactive info panel (paths, statuses, rescue channel)
 agl --info --plain # Plain text output for --info (no pseudo-graphics)
 agl --autoupdate   # Oneshot OS update cycle (called by timer)
+agl --geo-update   # Oneshot geo database build (scheduler, TUI, manual launch)
 agl --lang ru|en   # Interface language for a one-time launch (not saved)
 ```
 
@@ -97,6 +100,7 @@ agl --lang ru|en   # Interface language for a one-time launch (not saved)
 | Trap daemon           | `agl --tarpit-daemon` | Manager of ALL traps, log pipelines, IPC                    |
 | Watcher               | `agl --watcher`       | 30-sec admin idle ticker, web-knock, rescue server          |
 | Auto-update (oneshot) | `agl --autoupdate`    | Update cycle: apt-get update + dist-upgrade + reboot check  |
+| Geo-base (oneshot)    | `agl --geo-update`    | Downloading, hash checking and streaming build of `geo.bin` |
 | TUI console           | `agl` (no flags)      | Interactive panel, does NOT start listeners                 |
 | Version               | `agl --version`       | Version and build time                                      |
 | Info                  | `agl --info`          | Interactive panel: rescue channel, services, paths, version |
@@ -116,10 +120,13 @@ agl --lang ru|en   # Interface language for a one-time launch (not saved)
 | `/var/lib/amberguard/states/agl_rescue_active`       | Active rescue channel marker                      |
 | `/var/lib/amberguard/states/agl_rescue_ip_pending`   | Admin IP detection pending marker                 |
 | `/var/lib/amberguard/states/agl_moved_rule_type`     | Moved port rule type (allow/limit/reject)         |
+| `/var/lib/amberguard/geo/geo.bin`                    | Compiled geo database in TGEO format              |
+| `/var/lib/amberguard/geo/geo_receipt.json`           | Build receipt: source hashes, counters, time      |
 | `/var/log/amberguard/amberguard.log`                 | Main log (logrotate)                              |
 | `/var/log/amberguard/tarpit_connection.log`          | Socket touches                                    |
 | `/var/log/amberguard/tarpit_report.log`              | Forensic chronicle (30 columns)                   |
 | `/var/run/amberguard/`                               | Runtime (flock uniqueness safeguards)             |
+| `/var/run/amberguard/agl_geo_update.lock`            | flock for geo-update single-flight                |
 | `/dev/shm/amberguard.counter`                        | IPC bot counter in trap                           |
 | `/dev/shm/agl_proto_web_rescue/`                     | Web-knock directory (tmpfs, 0700)                 |
 | `/etc/systemd/system/agld_tarpit.service`            | Trap daemon unit                                  |
@@ -133,6 +140,53 @@ When enabled, AGL declaratively creates `agld_autoupdate.service` (Type=oneshot)
 Cycle: `apt-get update` → package count via simulate → `apt-get dist-upgrade -y` (DEBIAN_FRONTEND=noninteractive, force-confdef/confold) → check `/var/run/reboot-required`.
 Delayed reboot via `shutdown -r +1` is executed only if `auto_update_reboot` is enabled; otherwise, the event is logged, administrator reboots manually.
 Parallel launches are excluded by flock-lock; all events are written to the main log under component `AUTOUPDATE`.
+
+## Geo-analytics (GEO)
+
+Autonomous in-memory engine for countries, cities and ASNs. Replaces the external `geoiplookup` utility: there are no longer external processes and geolocation timeouts in the trap hot path.
+
+### The doctrine of “lazy enrichment”
+
+The forensic log remains “thin”: **30 fields, format unchanged**. In the country field, the full canonical name is written exactly in the dictionary that was used by the previous engine (`Russian Federation`, `United States`, `Iran`, `Korea`...). The city, ASN, provider and coordinates are not written to the log - they are added at the reading stage. Old logs and accumulated statistics remain compatible: there is no need to erase the history.
+
+### Two modes — memory economy
+
+| Process        | Mode    | What's in RAM                             | Purpose                                                                                      |
+| -------------- | ------- | ----------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `agld_tarpit`  | country | country block only (~23 MB)               | search for country when writing log, zero-alloc                                              |
+| `agld_watcher` | full    | header + string-pool offset table (~2 MB) | ranges are read from disk using `pread`; hot pages are held in the reclaimable OS page cache |
+
+City and ASN ranges are not loaded into the daemon heap - this is important for a host with 1 GB of RAM. Enrichment of the panel (city/ASN/coordinates in reports) is the next stage of development.
+
+### Sources and integrity
+
+Data - open releases of the `sapics/ip-location-db` project (without registration and API keys): cities `dbip-city-ipv4/ipv6.csv.gz` (monthly), ASN `origin-asn-ipv4/ipv6.csv` (daily from BGP/RIR).
+
+Two-level integrity control:
+
+- **primary source** — `sha256`, calculated by GitHub when uploading an asset (`assets[].digest` in the release API);
+- **advisory** — the official upstream `.sha256` upstream. The discrepancy is logged as WARNING, but does not block the update: these hashes go stale for the upstream city files.
+
+The build goes to a staging file and only after checking the hashes and checking for anomalies (empty base, jump in the number of ranges ×2/÷2 relative to the previous build) does it atomically replace the live database (`tmp → fsync → rename`). Any failure leaves the previous base intact.
+
+Security features of the untrusted data parser: caps on downloaded and decompressed volume (protection from gzip bomb), limit on the number of lines, threshold of broken lines (>1% - failure), checking the sorting of ranges, sanitization of lines (valid UTF-8, without control characters). Raw CSVs are not written to disk.
+
+### Update under administrator control
+
+- **Auto-update is disabled by default.** Toggle switches in SETTINGS (SYSTEM group): `geo_auto_update` (0/1, arrows ←/→) and `geo_update_hour` (check hour 0–23).
+- **Manual update:** `GEO: UPDATE DATABASE NOW` button in SETTINGS or `sudo agl --geo-update`.
+- **First launch:** if there is no database, TUI offers to download it (~120 MB of traffic). Declining does not block operation: the countries in the logs will be `Unknown`.
+- The scheduler lives in the watcher and checks sources at a given hour; if the hashes have not changed, the download is skipped and traffic is not wasted.
+- The heavy build is moved into a short-lived child process: daemons never see the memory peak. Tarpit picks up the finished database via mtime on its 15-second reconciliation tick; the watcher on its one-minute tick.
+- Parallel launches are excluded by flock-lock. All events are written to the main log under the `GEO` component.
+
+### Panel only reads
+
+The web panel is not a control panel: only `GET` routes are available from the browser (including `api/geo/status` - database readiness and build receipt). Commands that change the state of the server are not accepted from the browser: this removes a whole class of attacks during session hijacking. All control is only through the settings menu inside the complex.
+
+### Data licenses
+
+The DB-IP city database is distributed under **CC BY 4.0** and requires a link to the source when displaying results. The `origin-asn` database is **PDDL** (no attribution required). See [NOTICE](NOTICE).
 
 ### Backup
 Launched from TUI (BACKUP menu). Asynchronous generation of three files into session directory `/backup/YYYY.MM.DD_HH.MM/`.

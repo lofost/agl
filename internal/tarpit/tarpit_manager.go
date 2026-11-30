@@ -48,6 +48,7 @@ import (
 
 	"agl/config"
 	"agl/i18n"
+	"agl/internal/geo"
 	"agl/internal/sys"
 )
 
@@ -289,6 +290,10 @@ func StartManager(ctx context.Context) {
 // Вызывается из `StartManager` на каждом тике.
 // НОВОЕ В v8.0.1: Вынесено в отдельную функцию для немедленного первого тика.
 func reconcileOnce() {
+	// GEO: подхват обновлённой базы (POSIX rename → mtime) + edge-диагностика.
+	// Тик 15с уже существует — отдельный тикер/горутина не плодим.
+	syncGeoBase()
+
 	// -------------------------------------------------------------
 	// ШАГ 1: ЗАГРУЗКА ДЕКЛАРАЦИИ
 	// Читаем текущее состояние инвентаря с диска.
@@ -700,6 +705,42 @@ func WorkerLoop(state *WorkerState, cfg sys.TarpitConfig) {
 			_ = conn.Close()
 			return
 		}
+	}
+}
+
+// ============================================================================
+// ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ: ГЕО-БАЗА
+// ============================================================================
+
+// geoEdgeSeen / geoReadyEdge — ребро готовности гео-базы.
+// Первый снимок — состояние, не событие: старт уже залогирован geo.Start,
+// дальше пишем только переходы (доктрина edge-triggered, без спама).
+// Гонки нет: syncGeoBase вызывается только из цикла StartManager.
+var (
+	geoEdgeSeen  bool
+	geoReadyEdge bool
+)
+
+// syncGeoBase перечитывает geo.bin при изменении файла и логирует переходы
+// готовности. Горячий путь воркеров не логирует и не берёт мьютексов.
+func syncGeoBase() {
+	if geo.ReloadIfChanged() {
+		sys.LogAction("TARPIT", "GEO_BASE_RELOADED", "SUCCESS",
+			i18n.TrEvent("geo.base_reloaded"))
+	}
+	ready := geo.Ready()
+	if !geoEdgeSeen {
+		geoEdgeSeen, geoReadyEdge = true, ready
+		return
+	}
+	if ready == geoReadyEdge {
+		return
+	}
+	geoReadyEdge = ready
+	if ready {
+		sys.LogAction("TARPIT", "GEO_READY", "SUCCESS", i18n.TrEvent("geo.ready"))
+	} else {
+		sys.LogAction("TARPIT", "GEO_BASE_MISSING", "WARNING", i18n.TrEvent("geo.base_missing"))
 	}
 }
 

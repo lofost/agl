@@ -223,6 +223,27 @@ func init() {
 			"rescue.moved_rule_type_fallback": "Moved-port rule type marker missing: conservative type limit applied for port %s. Perform reverse castling and castling again to record the reference type.",
 			"rescue.moved_rule_restored":      "Moved port rule restored: %s %s/tcp",
 
+			// --- internal/geo + main_geo.go + tarpit_manager.go ---
+			"geo.base_missing":         "Geo database not found or not loaded. Countries in logs: Unknown.",
+			"geo.loaded":               "Geo database loaded into memory.",
+			"geo.ready":                "Geo engine ready: database available.",
+			"geo.base_reloaded":        "Geo database re-read from disk (update picked up).",
+			"geo.update_start":         "Geo database update started.",
+			"geo.update_skip":          "Geo database up to date: source hashes unchanged, download skipped.",
+			"geo.update_success":       "Geo database updated successfully.",
+			"geo.update_failed":        "Geo database update failure.",
+			"geo.update_busy":          "Geo database update already running: concurrent run rejected.",
+			"geo.hash_mismatch":        "Source checksum mismatch: build rejected (fail-closed).",
+			"geo.anomaly_reject":       "Range-count anomaly vs previous build: database rejected.",
+			"geo.checksum_mismatch":    "Upstream .sha256 differs from GitHub API digest: using API digest.",
+			"geo.checksum_unavailable": "Failed to fetch upstream .sha256: using GitHub API digest.",
+			"geo.receipt_write_fail":   "Failed to write geo database receipt.",
+			"geo.worker_spawn":         "Scheduled geo database update started.",
+			"geo.worker_spawn_fail":    "Failed to start scheduled geo database update.",
+			"geo.first_run_ok":         "Initial geo database download completed successfully.",
+			"geo.first_run_fail":       "Initial geo database download failure.",
+			"geo.first_run_declined":   "Administrator declined initial geo database download.",
+
 			// --- internal/tarpit/tarpit_listener.go ---
 			"geo.restored":           "event=geo.restored Geo analytics available again.",
 			"worker.panic.recovered": "event=worker.panic.recovered Worker recovered from panic: port=%d, trap=%s, reason=%v",

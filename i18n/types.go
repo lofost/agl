@@ -613,6 +613,12 @@ type UITranslation struct {
 	SettingsLabelAutoUpdateEnabled string // Тумблер автообновлений (0=выкл / 1=вкл)
 	SettingsLabelAutoUpdateReboot  string // Тумблер авто-ребута после обновлений (0=выкл / 1=вкл)
 
+	// --- GEO: автономный гео-движок ---
+	SettingsLabelGeoAutoUpdate   string // Тумблер автообновления geo-базы (0=выкл / 1=вкл)
+	SettingsLabelGeoUpdateHour   string // Час ежедневной проверки geo-базы (0..23)
+	SettingsLabelGeoUpdateNow    string // Кнопка ручного обновления geo-базы
+	ViewSettingsGeoUpdateStarted string // Сообщение: ручное обновление запущено в фоне
+
 	// --- tui/view_core_settings.go (TD-2: подписи справки) ---
 	CoreDocDesc    string
 	CoreDocAttack  string
@@ -841,7 +847,19 @@ func InitLanguage(currentLang string) {
 	if T.ViewSettingsErrKnockRequiresAllow == "" {
 		T.ViewSettingsErrKnockRequiresAllow = "Write rejected: web-knock requires the admin-IP whitelist option enabled!"
 	}
-
+	// GEO: фолбэки для новых полей, если словарь неполный
+	if T.SettingsLabelGeoAutoUpdate == "" {
+		T.SettingsLabelGeoAutoUpdate = "GEO: auto-update database (0=off / 1=on)"
+	}
+	if T.SettingsLabelGeoUpdateHour == "" {
+		T.SettingsLabelGeoUpdateHour = "GEO: daily check hour (0-23)"
+	}
+	if T.SettingsLabelGeoUpdateNow == "" {
+		T.SettingsLabelGeoUpdateNow = "GEO: UPDATE DATABASE NOW"
+	}
+	if T.ViewSettingsGeoUpdateStarted == "" {
+		T.ViewSettingsGeoUpdateStarted = "GEO update started in background. Daemons will pick up the new base automatically."
+	}
 	if val, ok := LogLanguages[currentLang]; ok {
 		L = val
 	} else {

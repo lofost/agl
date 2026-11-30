@@ -5,11 +5,13 @@ import (
 	// Добавлен для маршалинга структуры в текстовый JSON-формат
 	"fmt"
 	"os" // Добавлен для нативной работы с дескрипторами и POSIX Atomic Rename
+	"os/exec"
 	"time"
 
 	// "path/filepath" // Добавлен для вычисления абсолютных траекторий config.json
 	"agl/config"
 	"agl/internal/service" // Интегрируем пакет брони для проверки active-маркеров рантайма
+	"agl/internal/sys"
 	"regexp"
 	"strconv"
 	"strings"
@@ -137,6 +139,15 @@ func InitSettingsRegistry() {
 			}
 			return "0"
 		}},
+		// --- GEO: автономный гео-движок (управление только здесь, по доктрине) ---
+		{Key: "geo_auto_update", Label: func() string { return i18n.T.SettingsLabelGeoAutoUpdate }, Group: "SYSTEM", ValueGetter: func() string {
+			if config.C.GeoAutoUpdate {
+				return "1"
+			}
+			return "0"
+		}},
+		{Key: "geo_update_hour", Label: func() string { return i18n.T.SettingsLabelGeoUpdateHour }, Group: "SYSTEM", ValueGetter: func() string { return fmt.Sprintf("%d", config.C.GeoUpdateHour) }},
+		{Key: "GEO_UPDATE_NOW", Label: func() string { return i18n.T.SettingsLabelGeoUpdateNow }, Group: "SYSTEM"},
 		{Key: "BACK", Label: func() string { return i18n.T.SettingsLabelBack }, Group: "SYSTEM"},
 	}
 }
@@ -233,7 +244,7 @@ func DrawSettingsGrid(alertMessage string, alertIsError bool) []ui.Drawable {
 			cursor = " ->"
 		}
 		var finalRowStr string
-		if item.Key == "BACK" {
+		if item.Key == "BACK" || item.Key == "GEO_UPDATE_NOW" {
 			finalRowStr = fmt.Sprintf("%-4s[ %s ]", cursor, label)
 		} else {
 			currentVal := item.ValueGetter()
@@ -241,7 +252,7 @@ func DrawSettingsGrid(alertMessage string, alertIsError bool) []ui.Drawable {
 			if item.Key == "lang" || item.Key == "auto_update_enabled" || item.Key == "auto_update_reboot" ||
 				item.Key == "web_server_enabled" ||
 				item.Key == "ssh_allow_in_from_ip" || item.Key == "ssh_ip_web_knock" || item.Key == "web_https_panel_active" ||
-				item.Key == "analytics_auto_rebuild" || item.Key == "show_host_ip" {
+				item.Key == "analytics_auto_rebuild" || item.Key == "show_host_ip" || item.Key == "geo_auto_update" {
 				finalRowStr = fmt.Sprintf("%-4s%-65s:  [[ %s ]](fg:yellow,mod:bold)", cursor, label, currentVal)
 			} else {
 				finalRowStr = fmt.Sprintf("%-4s%-65s:  %s", cursor, label, currentVal)
@@ -391,7 +402,7 @@ func HandleSettingsNavigation(key string) (bool, string, bool) {
 		if currentItem.Key == "auto_update_enabled" || currentItem.Key == "auto_update_reboot" ||
 			currentItem.Key == "web_server_enabled" ||
 			currentItem.Key == "ssh_allow_in_from_ip" || currentItem.Key == "ssh_ip_web_knock" || currentItem.Key == "web_https_panel_active" ||
-			currentItem.Key == "analytics_auto_rebuild" || currentItem.Key == "show_host_ip" {
+			currentItem.Key == "analytics_auto_rebuild" || currentItem.Key == "show_host_ip" || currentItem.Key == "geo_auto_update" {
 			newVal := "1"
 			if currentItem.ValueGetter() == "1" {
 				newVal = "0"
@@ -407,6 +418,11 @@ func HandleSettingsNavigation(key string) (bool, string, bool) {
 		}
 		if currentItem.Key == "BACK" {
 			return true, "", false
+		}
+		// GEO: ручное обновление — действие, не параметр. Запускаем и остаёмся в меню.
+		if currentItem.Key == "GEO_UPDATE_NOW" {
+			msg, isErr := triggerGeoUpdate()
+			return false, msg, isErr
 		}
 		// ПРЕДОХРАНИТЕЛЬ: Запрещаем провал в режим ручкого ввода (IsEditMode) для языка!
 		if currentItem.Key == "lang" {
@@ -487,9 +503,14 @@ func SaveSettingValueToDisk(key, value string) (string, bool) {
 		// v8.5.0: web_rescue_enabled изъят (G1); три новых тумблера — бинарные.
 		isBinaryKey := key == "auto_update_enabled" || key == "auto_update_reboot" || key == "web_server_enabled" ||
 			key == "ssh_allow_in_from_ip" || key == "ssh_ip_web_knock" || key == "web_https_panel_active" ||
-			key == "analytics_auto_rebuild" || key == "show_host_ip"
+			key == "analytics_auto_rebuild" || key == "show_host_ip" || key == "geo_auto_update"
 		if isBinaryKey {
 			if valInt != 0 && valInt != 1 {
+				return i18n.T.SettingsUiOutOfBounds, true
+			}
+		} else if key == "geo_update_hour" {
+			// GEO: час проверки строго 0..23 (ноль — легальный час, не порт).
+			if valInt < 0 || valInt > 23 {
 				return i18n.T.SettingsUiOutOfBounds, true
 			}
 		} else if valInt <= 0 || valInt > 65535 {
@@ -604,6 +625,11 @@ func SaveSettingValueToDisk(key, value string) (string, bool) {
 			case "show_host_ip":
 				// v9.0.0-pre: отображение IP-адреса хоста в шапке главного экрана.
 				c.ShowHostIP = (valInt == 1)
+			case "geo_auto_update":
+				// GEO: автообновление базы. Планировщик вотчера читает живой снепшот через Policy.
+				c.GeoAutoUpdate = (valInt == 1)
+			case "geo_update_hour":
+				c.GeoUpdateHour = valInt
 			}
 		})
 	} else {
@@ -670,6 +696,23 @@ func SaveSettingValueToDisk(key, value string) (string, bool) {
 		// Демон подхватит новые параметры на следующем тике (15 сек)
 	}
 	return "", false
+}
+
+// triggerGeoUpdate запускает ручное обновление geo-базы коротким дочерним
+// процессом `agl --geo-update`. TUI не блокируется: сборка идёт в фоне,
+// демоны подхватят готовую базу по mtime. Параллельные запуски гасит flock.
+func triggerGeoUpdate() (string, bool) {
+	self, err := os.Executable()
+	if err != nil {
+		return i18n.T.ViewSettingsErrSavePrefix + err.Error(), true
+	}
+	cmd := exec.Command(self, "--geo-update")
+	if err := cmd.Start(); err != nil {
+		return i18n.T.ViewSettingsErrSavePrefix + err.Error(), true
+	}
+	go func() { _ = cmd.Wait() }() // пожинаем зомби, не блокируя TUI
+	sys.LogAction("TUI", "GEO_UPDATE_REQUEST", "INFO", i18n.TrEvent("geo.update_start"))
+	return i18n.T.ViewSettingsGeoUpdateStarted, false
 }
 
 // execCommandSelfHealingCheck — вспомогательный низкоуровневый триггер синхронизации ОС при рассинхронизации параметров

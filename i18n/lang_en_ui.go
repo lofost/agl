@@ -220,6 +220,12 @@ func init() {
 		SettingsLabelAutoUpdateEnabled: "Auto-update server (0=off / 1=on)",
 		SettingsLabelAutoUpdateReboot:  "Auto-reboot after kernel updates (0=off / 1=on)",
 
+		// --- GEO: autonomous geo engine ---
+		SettingsLabelGeoAutoUpdate:   "GEO: auto-update database (0=off / 1=on)",
+		SettingsLabelGeoUpdateHour:   "GEO: daily check hour (0-23)",
+		SettingsLabelGeoUpdateNow:    "GEO: UPDATE DATABASE NOW",
+		ViewSettingsGeoUpdateStarted: "GEO update started in background. Daemons will pick up the new base automatically.",
+
 		// --- internal/forensics/tarpit_report.go ---
 		ForensicsReportTitle:           "FORENSIC CHRONICLE OF THE TAR PIT",
 		ForensicsGenDate:               "Generation date: %s",

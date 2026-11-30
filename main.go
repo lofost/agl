@@ -61,7 +61,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -129,6 +128,8 @@ func ensureDefaultConfig(configPath string) {
 		AglLogarchiveDir:    config.DirLog,                // БЛОК 4.4: Константа пути
 		BackupRootDir:       "/backup",
 		GeoTool:             "geoiplookup",
+		GeoAutoUpdate:       false, // GEO: автообновление только по воле админа
+		GeoUpdateHour:       3,     // GEO: час проверки 03:00
 		// Эталон ядра берётся из единой спеки (config/sysctl_spec.go).
 		// Ведущий источник правды: этот генератор. config.json — ведомый.
 		SysctlCore: config.FactorySysctlCore(),
@@ -230,6 +231,7 @@ func main() {
 	version := flag.Bool("version", false, "Показать версию и выйти")
 	info := flag.Bool("info", false, "Показать служебную информацию")
 	autoupdate := flag.Bool("autoupdate", false, "Oneshot cycle: apt-get update + dist-upgrade + reboot-check")
+	geoUpdate := flag.Bool("geo-update", false, "Oneshot cycle: download + build geo.bin (read-time enrichment)")
 	plain := flag.Bool("plain", false, "Чистый текстовый вывод без псевдографики (для --info)")
 	// v8.3.0 (6.3): разовый переопределитель языка. Не пишется в config.json (А.1).
 	// Пустая строка = «не задан», тогда идём дальше по приоритетам.
@@ -332,6 +334,17 @@ func main() {
 	}
 
 	// =========================================================================
+	//   GEO: ONESHOT-РЕЖИМ ОБНОВЛЕНИЯ БАЗЫ (--geo-update)
+	// =========================================================================
+	// Вызывается админом вручную, кнопкой TUI, промптом первого запуска и
+	// планировщиком вотчера. Тяжёлая сборка изолирована в этом коротком
+	// процессе: демоны не дышат пиком RAM. Готовую базу подхватывают по mtime.
+	// Singleton-lock не нужен: flock внутри geo.RunUpdate защищает от параллели.
+	if *geoUpdate {
+		runGeoUpdateOneshot(configPath, *langFlag)
+	}
+
+	// =========================================================================
 	//   ЭТАП 2: РЕЖИМ ДЕМОНА ЛОВУШЕК (--tarpit-daemon)
 	// =========================================================================
 	//
@@ -371,6 +384,11 @@ func main() {
 			daemonLang = "en"
 		}
 		i18n.InitLanguage(daemonLang)
+
+		// GEO: только country-блок в RAM (~15 МБ), zero-alloc LookupCountry.
+		// Холодный старт не блокирует воркеров: без базы страны = Unknown.
+		startGeoCountry()
+
 		// Инициализация межпроцессного счётчика ботов в режиме МАСТЕРА.
 		// Демон создаёт файл `/dev/shm/amberguard.counter` и записывает
 		// в него количество удерживаемых ботов через атомарные операции.
@@ -465,6 +483,10 @@ func main() {
 		// Создаёт GlobalStore, GlobalManager, устанавливает таймзону для GlobalRollup.
 		// Вызывается один раз при старте watcher-режима, где живёт веб-панель.
 		analytics.InitAnalytics(0) // 0 = DefaultStoreCapacity
+
+		// GEO: read-time обогащение панели (disk-backed pread) + планировщик
+		// обновления по воле админа. База живёт в page cache, не в heap.
+		startGeoFull()
 
 		// ИБ-АУДИТ: Фиксируем старт наблюдателя
 		sys.LogAction("WATCHER", "PROCESS_START", "SUCCESS",
@@ -573,8 +595,9 @@ func main() {
 		showAlertScreen(configPath)
 	}
 
-	// ИСПРАВЛЕНИЕ: Только после подтверждения аларма проверяем и ставим geo_tool
-	checkAndInstallGeoTool()
+	// GEO: только после подтверждения аларма проверяем наличие geo-базы
+	// и предлагаем загрузить её (замена устаревшего geoip-bin).
+	checkAndOfferGeoBase()
 
 	// =========================================================================
 	// ФИКС ПРОБЛЕМЫ 2 (КОРЕНЬ Б): Синхронная реанимация состояний.
@@ -779,112 +802,6 @@ func ReconcileSystemStates() {
 // ============================================================================
 // ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
 // ============================================================================
-
-// checkAndInstallGeoTool проверяет наличие `geo_tool` и предлагает установку.
-// Вызывается при старте, после проверки аларма конфигурации.
-// Если утилита не найдена, предлагает установить пакет `geoip-bin`.
-func checkAndInstallGeoTool() {
-	// v8.3.0 (5.4): демон-режим не имеет терминала админа.
-	// Интерактивный запрос [Y/n] там невозможен: процесс зависнет на stdin.
-	// В демонах не предлагаем установку: логируем WARNING и продолжаем
-	// без геолокации (страны в логах будут пустыми — приемлемая деградация).
-	// В текущей архитектуре демоны выходят из main() раньше этого вызова;
-	// предохранитель защищает от будущих рефакторингов порядка вызовов.
-	if daemonMode {
-		sys.LogAction("GEO_INSTALL", "GEO_SKIP_DAEMON", "WARNING",
-			i18n.TrEvent("geo.install_skipped"))
-		return
-	}
-	geoToolName := "geoiplookup"
-	if config.C.GeoTool != "" {
-		geoToolName = config.C.GeoTool
-	}
-
-	// Проверяем, существует ли утилита в системе
-	if _, err := exec.LookPath(geoToolName); err == nil {
-		return // Утилита на месте — ничего не делаем
-	}
-
-	sys.LogAction("MAIN", "GEO_MISSING", "WARNING", i18n.TrEventf("main.geo_missing", geoToolName))
-
-	// Очищаем экран для диалога
-	fmt.Print("\033[H\033[2J")
-	fmt.Print(headerBanner)
-	fmt.Println()
-
-	// EN блок
-	fmt.Println("\033[36m" + ">" + "\033[0m" + "\033[33m" + " [ INFO ] " + "\033[0m" + "Geo-analytics component (geo_tool) not found!" + "\033[0m")
-	fmt.Printf("\033[36m"+">"+"\033[0m"+"\033[33m"+" [ INFO ] "+"\033[0m"+"The utility '%s' is missing from the system,\n", geoToolName)
-	fmt.Println("\033[36m" + ">" + "\033[0m" + "\033[33m" + " [ INFO ] " + "\033[0m" + "Countries in logs will be: unknown")
-	fmt.Println()
-	fmt.Println("  " + "Automatically install the required system package (geoip-bin)?")
-	fmt.Println("  " + "This process will take several minutes.")
-	fmt.Println()
-	fmt.Println("\033[32m" + "  [ Y ]" + "\033[0m" + " or " + "\033[32m" + "[ ENTER ]" + "\033[0m" + " — Continue installation")
-	fmt.Println("\033[33m" + "  [ N ]" + "\033[0m" + " — Skip and continue without geo-analytics")
-
-	fmt.Println()
-	fmt.Println(strings.Repeat("-", 70))
-	fmt.Println()
-
-	// RU блок
-	fmt.Println("\033[36m" + ">" + "\033[0m" + "\033[33m" + " [ ИНФО ] " + "\033[0m" + "Компонент гео-аналитики (geo_tool) не найден!")
-	fmt.Printf("\033[36m"+">"+"\033[0m"+"\033[33m"+" [ ИНФО ] "+"\033[0m"+"В системе отсутствует утилита '%s',\n", geoToolName)
-	fmt.Println("\033[36m" + ">" + "\033[0m" + "\033[33m" + " [ ИНФО ] " + "\033[0m" + "Страны в логах будут: unknown")
-	fmt.Println()
-	fmt.Println("  " + "Установить автоматически необходимый системный пакет (geoip-bin)?")
-	fmt.Println("  " + "Это займет несколько минут.")
-	fmt.Println()
-	fmt.Println("\033[32m" + "  [ Y ]" + "\033[0m" + " или " + "\033[32m" + "[ ENTER ]" + "\033[0m" + " - Продолжить установку")
-	fmt.Println("\033[33m" + "  [ N ]" + "\033[0m" + " — Пропустить и продолжить без гео-аналитики")
-
-	fmt.Print("\nYour choice / Ваш выбор: ")
-
-	reader := bufio.NewReader(os.Stdin)
-	input, _ := reader.ReadString('\n')
-	input = strings.TrimSpace(strings.ToLower(input))
-
-	if input == "" || input == "y" || input == "yes" || input == "д" || input == "да" {
-		fmt.Println("\n[1/2] Обновление списков пакетов (apt-get update)...")
-		// БЛОК 3.1: apt-get update больше не слепой и не бесконечный.
-		// Таймаут 300 сек (медленные зеркала), вывод копится в буферах —
-		// он и до правки не показывался в консоль.
-		// Сбой обновления НЕ фатален: установка попытается по текущим спискам.
-		updateRes := sys.RunTimeout(300*time.Second, "apt-get", "update")
-		if updateRes.Err != nil {
-			// Машинное событие в журнал AGL: списки не обновились.
-			sys.LogAction("GEO_INSTALL", "APT_UPDATE_FAIL", "WARNING",
-				i18n.TrEventf("apt.update_failed", updateRes.Err, strings.TrimSpace(updateRes.Stderr)))
-			// Консольное сообщение админу: продолжаем без свежих списков.
-			fmt.Println("⚠️ Не удалось обновить списки пакетов. Пробую установку по текущим спискам...")
-		}
-
-		fmt.Println("\n[2/2] Установка пакета geoip-bin и баз данных...")
-		// БЛОК 3.1: установка с таймаутом 600 сек и ЖИВЫМ стримингом вывода
-		// в консоль — админ видит прогресс, как и до правки.
-		// Прямой exec.Command уходит из main.go; остаётся только exec.LookPath
-		// (он не порождает процесс, лишь ищет утилиту в PATH).
-		if err := sys.RunTimeoutStreamed(600*time.Second, "apt-get", "install", "-y", "geoip-bin", "geoip-database"); err != nil {
-			// Машинное событие в журнал AGL: установка пакетов провалилась.
-			sys.LogAction("GEO_INSTALL", "APT_INSTALL_FAIL", "ERROR",
-				i18n.TrEventf("apt.install_failed", err))
-			sys.LogAction("MAIN", "GEO_INSTALL_FAIL", "ERROR", i18n.TrEventf("main.geo_install_fail", err))
-			fmt.Printf("\n❌ Ошибка установки: %v. Запуск в ограниченном режиме...\n", err)
-			time.Sleep(3 * time.Second)
-		} else {
-			// Машинное событие: пакеты встали успешно.
-			sys.LogAction("GEO_INSTALL", "APT_INSTALL_OK", "SUCCESS",
-				i18n.TrEvent("apt.install_success"))
-			sys.LogAction("MAIN", "GEO_INSTALL_SUCCESS", "INFO", i18n.TrEvent("main.geo_install_success"))
-			fmt.Println("\n✅ Установка завершена успешно!")
-			time.Sleep(1 * time.Second)
-		}
-	} else {
-		sys.LogAction("MAIN", "GEO_INSTALL_DECLINED", "WARNING", i18n.TrEvent("main.geo_install_declined"))
-		fmt.Println("\nУстановка отменена. Модули гео-аналитики отключены.")
-		time.Sleep(2 * time.Second)
-	}
-}
 
 // ============================================================================
 // ВСПОМОГАТЕЛЬНАЯ ФУНКЦИЯ: ОПРЕДЕЛЕНИЕ IP-АДРЕСА СЕРВЕРА
