@@ -57,6 +57,9 @@ func init() {
 		TitlePrivacy:     "Режим приватности: скрыть чувствительные данные для скриншотов",
 		TitleTheme:       "Переключить тему",
 
+		FooterGeoAttribution: "Геолокация IP — DB-IP",
+		FooterGeoTitle:       "Источник гео-данных: DB-IP (лицензия CC BY 4.0)",
+
 		// -- internal/webpanel/templates/base.html (JavaScript) --
 		JSStatusActive10s: "активно (10 сек)",
 		JSStatusPaused:    "пауза",

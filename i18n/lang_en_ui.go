@@ -612,7 +612,7 @@ func init() {
 		SettingsGroupLang:                        "LOCALIZATION AND INTERFACE",
 		SettingsGroupTarpit:                      "SSH CORE TARPIT (PORT 22) SETTINGS",
 		SettingsGroupLimits:                      "OPERATIONAL SETTINGS",
-		SettingsGroupSystem:                      "BASIC SERVER HEALTH MANAGEMENT",
+		SettingsGroupSystem:                      "AUTO-UPDATE MANAGEMENT SETTINGS",
 		SettingsGroupDefault:                     "──────────────────────────────────────────────  ",
 		CoreDocDesc:                              "───┤DESCRIPTION",
 		CoreDocAttack:                            "───┤UPON DDoS ATTACK",

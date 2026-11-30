@@ -404,41 +404,9 @@
             // ==========================================================================
             // UTILITY FUNCTIONS
             // ==========================================================================
-            function rebuildHistory() {
-                const btn = document.getElementById('rebuildBtn');
-                const status = document.getElementById('rebuildStatus');
-                if (!btn || !status) return;
-
-                btn.disabled = true;
-                btn.textContent = window.AGL_I18N.JSLoading;
-                status.textContent = window.AGL_I18N.JSReadingLog;
-                status.className = 'control-status';
-
-                const pathParts = window.location.pathname.split('/');
-                const prefix = pathParts[1] ? pathParts[1] + '/' : '';
-
-                fetch('/' + prefix + 'api/rebuild', { method: 'POST' })
-                    .then(res => res.json())
-                    .then(data => {
-                        if (data.success) {
-                            btn.textContent = window.AGL_I18N.JSHistoryLoaded;
-                            status.textContent = `${data.valid} событий загружено (${data.broken} битых строк пропущено). ${window.AGL_I18N.JSRestartService}`;
-                            status.className = 'control-status success';
-                            setTimeout(() => window.location.reload(), 2000);
-                        } else {
-                            btn.disabled = false;
-                            btn.textContent = window.AGL_I18N.JSLoadHistory;
-                            status.textContent = data.reason || data.error || window.AGL_I18N.JSLoadError;
-                            status.className = 'control-status error';
-                        }
-                    })
-                    .catch(err => {
-                        btn.disabled = false;
-                        btn.textContent = window.AGL_I18N.JSLoadHistory;
-                        status.textContent = window.AGL_I18N.JSNetworkError + err.message;
-                        status.className = 'control-status error';
-                    });
-            }
+            // (rebuildHistory удалён v9.1.0: маршрут api/rebuild больше не существует,
+            //  история собирается автоматически при включённом analytics_auto_rebuild.
+            //  Доктрина «панель только читает» исключает POST-команды из браузера.)
 
             // =====
             // AGL |
@@ -477,11 +445,20 @@
             }
         </script>
     </div>
-    <footer class="status-bar">
-        <div class="version-signature">
-            <div class="agl-footer"><span class="amber">A</span><span class="glab">GL</span></div>
-            <div class="build-version">{{.Version}}</div>
-        </div>
+    <footer class="status-bar footer-grid">
+    {{/* Левая колонка: атрибуция данных DB-IP (CC BY 4.0). Текст из словаря,
+        ссылка на источник — обязательное условие лицензии. no-referrer на
+        уровне сервера + rel=noreferrer: крипто-префикс не утекает по Referer. */}}
+    <div class="footer-left">
+    <a href="https://db-ip.com/" target="_blank" rel="noopener noreferrer" title="{{.Translation.FooterGeoTitle}}">{{.Translation.FooterGeoAttribution}}</a>
+    </div>
+    {{/* Центр: подпись комплекса и версия сборки. */}}
+    <div class="version-signature">
+    <div class="agl-footer"><span class="amber">A</span><span class="glab">GL</span></div>
+    <div class="build-version">{{.Version}}</div>
+    </div>
+    {{/* Правая колонка зарезервирована под будущие элементы футера. */}}
+    <div class="footer-right"></div>
     </footer>
 </body>
 

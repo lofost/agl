@@ -58,6 +58,11 @@ type PanelTranslation struct {
 	TitlePrivacy     string // tooltip приватности
 	TitleTheme       string // tooltip темы
 
+	// Футер: атрибуция данных DB-IP (лицензия CC BY 4.0).
+	// Видимый текст локализуется; ссылка на db-ip.com живёт в шаблоне.
+	FooterGeoAttribution string // "Геолокация IP — DB-IP" / "IP Geolocation by DB-IP"
+	FooterGeoTitle       string // tooltip ссылки атрибуции
+
 	// -- internal/webpanel/templates/base.html (JavaScript) --
 	JSStatusActive10s string // "активно (10 сек)" / "active (10 sec)"
 	JSStatusPaused    string // "пауза" / "paused"

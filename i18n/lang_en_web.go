@@ -57,6 +57,9 @@ func init() {
 		TitlePrivacy:     "Privacy mode: hide sensitive data for screenshots",
 		TitleTheme:       "Toggle theme",
 
+		FooterGeoAttribution: "IP Geolocation by DB-IP",
+		FooterGeoTitle:       "Geo data source: DB-IP (CC BY 4.0 license)",
+
 		// -- internal/webpanel/templates/base.html (JavaScript) --
 		JSStatusActive10s: "active (10 sec)",
 		JSStatusPaused:    "paused",

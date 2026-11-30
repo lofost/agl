@@ -612,7 +612,7 @@ func init() {
 		SettingsGroupLang:                        "НАСТРОЙКИ ЛОКАЛИЗАЦИИ И ИНТЕРФЕЙС",
 		SettingsGroupTarpit:                      "ОСНОВНЫЕ НАСТРОЙКИ CORE ЛОВУШКИ SSH (ПОРТ 22)",
 		SettingsGroupLimits:                      "ЭКСПЛУАТАЦИОННЫЕ НАСТРОЙКИ",
-		SettingsGroupSystem:                      "НАСТРОЙКИ УПРАВЛЕНИЯ ЗДОРОВЬЕМ СЕРВЕРА",
+		SettingsGroupSystem:                      "НАСТРОЙКИ УПРАВЛЕНИЯ АВТООБНОВЛЕНИЯМИ",
 		SettingsGroupDefault:                     "──────────────────────────────────────────────  ",
 		CoreDocDesc:                              "───┤ОПИСАНИЕ",
 		CoreDocAttack:                            "───┤ПРИ DDoS АТАКЕ",
