@@ -3,3 +3,6 @@ Copyright 2026 lofost
 
 This product includes software developed by lofost
 for Amber Guard Laboratory (https://amberguard.dev).
+
+As of v9.1.0 AGL is licensed under GNU AGPLv3 (AGPL-3.0-only); see LICENSE.
+Releases v9.0.1 and earlier remain under Apache License 2.0.

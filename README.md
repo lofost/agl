@@ -169,7 +169,7 @@ Two-level integrity control:
 
 The build goes to a staging file and only after checking the hashes and checking for anomalies (empty base, jump in the number of ranges ×2/÷2 relative to the previous build) does it atomically replace the live database (`tmp → fsync → rename`). Any failure leaves the previous base intact.
 
-Security features of the untrusted data parser: caps on downloaded and decompressed volume (protection from gzip bomb), limit on the number of lines, threshold of broken lines (>1% - failure), checking the sorting of ranges, sanitization of lines (valid UTF-8, without control characters). Raw CSVs are not written to disk.
+Untrusted-data parser safeguards: caps on downloaded and decompressed volume (gzip-bomb protection), row-count limit, broken-row threshold (>1% → reject), range sortedness validation, string sanitization (valid UTF-8, no control characters). Raw CSVs are not written to disk.
 
 ### Update under administrator control
 
@@ -215,5 +215,5 @@ Before installing on a production host:
 The authors are not responsible for any damage arising from the use of this software.
 
 ### License
-Apache License 2.0 — see [LICENSE](LICENSE) file for details.
+GNU AGPLv3 — see [LICENSE](LICENSE) file for details. Running a modified version as a network service requires publishing your source.
 Use at your own risk. The authors are not responsible for any damage arising from the use of this software.
