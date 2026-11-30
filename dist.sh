@@ -2,7 +2,7 @@
 # ============================================================================
 # dist.sh — конвейер дистрибутива Amber Guard Laboratory.
 # Одна команда: ./dist.sh v8.4.1
-# Результат: dist/agl-install-v8.4.1/ (agl + install.sh + checksums.txt)
+# Результат: dist/agl-install-v8.4.1/ (agl + install.sh + restore.sh + LICENSE + NOTICE + checksums.txt)
 #            dist/agl-install-v8.4.1.tar.gz
 # CONTRACT: версия обязательна (пиннинг); артефакт проверяется на ELF x86-64;
 #           checksums.txt генерируется конвейером, руками не правится.
@@ -45,6 +45,10 @@ if [[ ! -f restore.sh ]]; then
   echo "❌ В корне репозитория нет restore.sh — комплект неполон." >&2
   exit 1
 fi
+if [[ ! -f LICENSE || ! -f NOTICE ]]; then
+  echo "❌ В корне нет LICENSE или NOTICE — релиз без текста лицензии недопустим." >&2
+  exit 1
+fi
 
 # === КОНТУР 3.1: гарантия, что инсталлятор действительно несёт зашитый публичный ключ ===
 EXPECTED_MINISIGN_PUBKEY="RWRiAreZhFgyqn6xShxvsZu5p03tdZa8yf8Z3dWVwDjMWyJKQjWBZECR"
@@ -63,6 +67,8 @@ printf '%s\n' "$VERSION" > "$STAGE/VERSION"
 install -m 0755 "$BIN" "$STAGE/agl"
 install -m 0755 install.sh "$STAGE/install.sh"
 install -m 0755 restore.sh "$STAGE/restore.sh"
+install -m 0644 LICENSE "$STAGE/LICENSE"
+install -m 0644 NOTICE "$STAGE/NOTICE"
 
 # Генерация SHA-256 (целостность)
 ( cd "$STAGE" && sha256sum agl > checksums.txt )
