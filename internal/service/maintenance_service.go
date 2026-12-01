@@ -3,11 +3,12 @@ package service
 
 import (
 	"agl/config"
+	"agl/internal/armor"
 	"agl/internal/maintenance"
 	"agl/internal/sys"
 	"fmt"
-	"os/exec"
 	"strings"
+	"time"
 )
 
 // SyncAutoUpdateUnits reconciles systemd units of server auto-update
@@ -37,14 +38,22 @@ func SyncAutoUpdateUnits(enabled bool) error {
 //   - живой reload удваивает счётчики профилей (Store.Clear не трогает менеджер);
 //   - рестарт бесшовен по данным: rebuild читает весь файл, включая окно рестарта.
 func SyncAnalyticsRebuild() error {
-	// Симметричная декларативность: любое переключение приводит витрину к факту.
-	//   1 → рестарт + rebuild: витрина показывает полную историю из лога.
-	//   0 → рестарт без rebuild: витрина показывает живой срез с момента переключения.
-	// Данные не теряются: лог цел, включение тумблера вернёт полную историю.
-	cmd := exec.Command("systemctl", "restart", "agld_watcher.service")
-	if out, err := cmd.CombinedOutput(); err != nil {
+	// v9.1.1 (W7): вотчер жив только при включённом сервере (D3).
+	// Сервер выключен → рестартовать нечего и незачем: режим применится
+	// при следующем рождении юнита. Отсутствие юнита — не ошибка сохранения.
+	if !config.C.WebServerEnabled {
+		return nil
+	}
+	// Рождение до касания: ensure (файл + daemon-reload + start) — единственный
+	// владелец сходимости юнита. Голый restart по нерождённому юниту давал exit 5
+	// на первом запуске и красную ошибку сохранения в TUI.
+	armor.SyncWatcherUnit()
+	// Рестарт применяет режим rebuild к живому юниту: живой reload удваивает
+	// счётчики профилей, рестарт бесшовен по данным (rebuild читает весь лог).
+	res := sys.RunTimeout(15*time.Second, "systemctl", "restart", "agld_watcher.service")
+	if res.Err != nil {
 		return fmt.Errorf("systemctl restart agld_watcher: %v: %s",
-			err, strings.TrimSpace(string(out)))
+			res.Err, strings.TrimSpace(res.Stderr))
 	}
 	sys.LogAction("ANALYTICS", "REBUILD_SYNC", "INFO",
 		fmt.Sprintf("Watcher restarted to apply analytics mode declaration (rebuild=%v)",

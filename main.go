@@ -1148,50 +1148,42 @@ func printInfoHeader(plain bool) {
 func printWebRescueInfo(plain bool) {
 	lang := getLanguage()
 	c := config.C
+	tr := func(ru, en string) string {
+		if lang == "ru" {
+			return ru
+		}
+		return en
+	}
+	green, yellow, red, reset := "\033[1;32m", "\033[1;33m", "\033[1;31m", "\033[0m"
+	if plain {
+		green, yellow, red, reset = "", "", "", ""
+	}
 
 	fmt.Println()
-	if c.SshIpWebKnock && c.WebServerEnabled && c.WebRescuePort > 0 {
-		hashPrefix := c.WebKnockHashPrefix
-		if hashPrefix == "" {
-			hashPrefix = "unknown"
-		}
-		serverIP := getServerIP()
+	// v9.1.1 (W8-3): per-route честность. Слушатель следует тумблеру сервера (D3);
+	// маршрут стука fail-closed по СВОЕМУ паролю: нет пароля → маршрут ЗАКРЫТ,
+	// но слушатель и остальные маршруты живут. Статус не выводится из чужих паролей.
+	serverOn := c.WebServerEnabled && c.WebRescuePort > 0
+	knockDeclared := c.SshIpWebKnock && serverOn
+	knockReady := knockDeclared && c.WebRescuePasswordHash != ""
+	hashPrefix := c.WebKnockHashPrefix
+	if hashPrefix == "" {
+		hashPrefix = "unknown"
+	}
+	serverIP := getServerIP()
 
-		if plain {
-			if lang == "ru" {
-				fmt.Println("Канал спасения: ВКЛЮЧЁН")
-				fmt.Printf("Полный адрес: https://%s:%d/%s/rescue\n", serverIP, c.WebRescuePort, hashPrefix)
-				fmt.Println("Пароль: ******** (установлен)")
-			} else {
-				fmt.Println("Rescue Channel: ENABLED")
-				fmt.Printf("Full URL: https://%s:%d/%s/rescue\n", serverIP, c.WebRescuePort, hashPrefix)
-				fmt.Println("Password: ******** (set)")
-			}
-		} else {
-			if lang == "ru" {
-				fmt.Println("\033[1;32mКанал спасения: ВКЛЮЧЁН\033[0m")
-				fmt.Printf("Полный адрес: \033[1;33mhttps://%s:%d/%s/rescue\033[0m\n", serverIP, c.WebRescuePort, hashPrefix)
-				fmt.Println("Пароль: \033[1;33m********\033[0m (установлен)")
-			} else {
-				fmt.Println("\033[1;32mRescue Channel: ENABLED\033[0m")
-				fmt.Printf("Full URL: \033[1;33mhttps://%s:%d/%s/rescue\033[0m\n", serverIP, c.WebRescuePort, hashPrefix)
-				fmt.Println("Password: \033[1;33m********\033[0m (set)")
-			}
-		}
-	} else {
-		if plain {
-			if lang == "ru" {
-				fmt.Println("Канал спасения: ВЫКЛЮЧЕН")
-			} else {
-				fmt.Println("Rescue Channel: DISABLED")
-			}
-		} else {
-			if lang == "ru" {
-				fmt.Println("\033[1;31mКанал спасения: ВЫКЛЮЧЕН\033[0m")
-			} else {
-				fmt.Println("\033[1;31mRescue Channel: DISABLED\033[0m")
-			}
-		}
+	switch {
+	case knockReady:
+		fmt.Println(green + tr("Канал спасения: ВКЛЮЧЁН", "Rescue Channel: ENABLED") + reset)
+		fmt.Printf(yellow+tr("Полный адрес: ", "Full URL: ")+"https://%s:%d/%s/rescue\n"+reset,
+			serverIP, c.WebRescuePort, hashPrefix)
+		fmt.Println(yellow + tr("Пароль: ******** (установлен)", "Password: ******** (set)") + reset)
+	case knockDeclared:
+		fmt.Println(red + tr("Канал спасения: ЗАКРЫТ (пароль не установлен)", "Rescue Channel: CLOSED (password not set)") + reset)
+		fmt.Printf(yellow+tr("Адрес маршрута: ", "Route URL: ")+"https://%s:%d/%s/rescue\n"+reset,
+			serverIP, c.WebRescuePort, hashPrefix)
+	default:
+		fmt.Println(red + tr("Канал спасения: ВЫКЛЮЧЕН", "Rescue Channel: DISABLED") + reset)
 	}
 	fmt.Println()
 }
@@ -1204,6 +1196,7 @@ func printWebRescueInfo(plain bool) {
 //   - WebHttpsPanelActive — тумблер включения панели;
 //   - WebInterfaceHashPrefix — криптографический префикс пути (защита от перебора);
 //   - WebPanelTimezone — витринная таймзона для отчётов.
+//   - WebPanelPasswordHash — готовность маршрута: без хэша логин отказывает (fail-closed per-route).
 //
 // Порт HTTPS для панели не задан отдельным полем в конфиге —
 // панель слушает на HTTPS-порту (по умолчанию 55111), который обслуживается
@@ -1211,55 +1204,47 @@ func printWebRescueInfo(plain bool) {
 func printStatisticsInfo(plain bool) {
 	lang := getLanguage()
 	c := config.C
+	tr := func(ru, en string) string {
+		if lang == "ru" {
+			return ru
+		}
+		return en
+	}
+	green, yellow, red, cyan, reset := "\033[1;32m", "\033[1;33m", "\033[1;31m", "\033[0;36m", "\033[0m"
+	if plain {
+		green, yellow, red, cyan, reset = "", "", "", "", ""
+	}
 
 	fmt.Println()
-	if c.WebHttpsPanelActive {
-		hashPrefix := c.WebInterfaceHashPrefix
-		if hashPrefix == "" {
-			hashPrefix = "unknown"
-		}
-		serverIP := getServerIP()
+	// v9.1.1 (W8-3b): per-route честность, симметрично каналу спасения.
+	// Панель следует своему тумблеру; маршрут fail-closed по СВОЕМУ паролю:
+	// нет хэша → логин отказывает → маршрут ЗАКРЫТ, но слушатель и соседние
+	// маршруты живут. Статус не выводится из чужих паролей и не врёт о готовности.
+	serverOn := c.WebServerEnabled && c.WebRescuePort > 0
+	panelDeclared := c.WebHttpsPanelActive && serverOn
+	panelReady := panelDeclared && c.WebPanelPasswordHash != ""
+	hashPrefix := c.WebInterfaceHashPrefix
+	if hashPrefix == "" {
+		hashPrefix = "unknown"
+	}
+	serverIP := getServerIP()
+	tz := c.WebPanelTimezone
+	if tz == "" {
+		tz = "Local"
+	}
 
-		tz := c.WebPanelTimezone
-		if tz == "" {
-			tz = "Local"
-		}
-
-		if plain {
-			if lang == "ru" {
-				fmt.Println("Веб-панель статистики: ВКЛЮЧЕНА")
-				fmt.Printf("Полный адрес: https://%s:%d/%s/\n", serverIP, c.WebRescuePort, hashPrefix)
-				fmt.Printf("Часовой пояс: %s\n", tz)
-			} else {
-				fmt.Println("Statistics Panel: ENABLED")
-				fmt.Printf("Full URL: https://%s:%d/%s/\n", serverIP, c.WebRescuePort, hashPrefix)
-				fmt.Printf("Timezone: %s\n", tz)
-			}
-		} else {
-			if lang == "ru" {
-				fmt.Println("\033[1;32mВеб-панель статистики: ВКЛЮЧЕНА\033[0m")
-				fmt.Printf("Полный адрес: \033[1;33mhttps://%s:%d/%s/\033[0m\n", serverIP, c.WebRescuePort, hashPrefix)
-				fmt.Printf("Часовой пояс: \033[0;36m%s\033[0m\n", tz)
-			} else {
-				fmt.Println("\033[1;32mStatistics Panel: ENABLED\033[0m")
-				fmt.Printf("Full URL: \033[1;33mhttps://%s:%d/%s/\033[0m\n", serverIP, c.WebRescuePort, hashPrefix)
-				fmt.Printf("Timezone: \033[0;36m%s\033[0m\n", tz)
-			}
-		}
-	} else {
-		if plain {
-			if lang == "ru" {
-				fmt.Println("Веб-панель статистики: ВЫКЛЮЧЕНА")
-			} else {
-				fmt.Println("Statistics Panel: DISABLED")
-			}
-		} else {
-			if lang == "ru" {
-				fmt.Println("\033[1;31mВеб-панель статистики: ВЫКЛЮЧЕНА\033[0m")
-			} else {
-				fmt.Println("\033[1;31mStatistics Panel: DISABLED\033[0m")
-			}
-		}
+	switch {
+	case panelReady:
+		fmt.Println(green + tr("Веб-панель статистики: ВКЛЮЧЕНА", "Statistics Panel: ENABLED") + reset)
+		fmt.Printf(yellow+tr("Полный адрес: ", "Full URL: ")+"https://%s:%d/%s/\n"+reset,
+			serverIP, c.WebRescuePort, hashPrefix)
+		fmt.Printf(cyan+tr("Часовой пояс: ", "Timezone: ")+"%s\n"+reset, tz)
+	case panelDeclared:
+		fmt.Println(red + tr("Веб-панель статистики: ЗАКРЫТА (пароль не установлен)", "Statistics Panel: CLOSED (password not set)") + reset)
+		fmt.Printf(yellow+tr("Адрес маршрута: ", "Route URL: ")+"https://%s:%d/%s/\n"+reset,
+			serverIP, c.WebRescuePort, hashPrefix)
+	default:
+		fmt.Println(red + tr("Веб-панель статистики: ВЫКЛЮЧЕНА", "Statistics Panel: DISABLED") + reset)
 	}
 	fmt.Println()
 }

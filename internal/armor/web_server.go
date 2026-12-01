@@ -65,7 +65,8 @@ var tlsAlerted bool
 //   - Успех логируется только если UFW реально отработал без ошибки.
 func ensureWebRescueGate(port int) {
 	portStr := fmt.Sprintf("%d/tcp", port)
-	comment := fmt.Sprintf("Amber Guard Lab. Web Rescue Gate %d", port)
+	// v9.1.1: гейт серверный (панель + стук)
+	comment := fmt.Sprintf("Amber Guard Lab. Web Server Gate %d", port)
 
 	res := sys.RunTimeout(5*time.Second, "ufw", "allow", portStr, "comment", comment)
 

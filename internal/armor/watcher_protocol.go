@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	// Период тикера: 30 секунд
-	watcherTickInterval = 30 * time.Second
+	// Период тикера: 60 секунд
+	watcherTickInterval = 60 * time.Second
 	// Путь к счётчику простоя администратора
 	adminIdleCounterPath = config.FileAdminIdleCounter
 	// Сигнатура для испепеления (только SIG_HIDDEN, по контракту v2)
@@ -1003,7 +1003,16 @@ func SyncWatcherUnit() {
 	alive := config.C.WebServerEnabled
 	if !alive {
 		stopRes := sys.RunTimeout(10*time.Second, "systemctl", "stop", "agld_watcher.service")
-		stopRes.LogWarnIfErr("WATCHER", "UNIT_STOP", "event=systemd.watcher_stop_failed")
+		// v9.1.1 (W7): остановка нерождённого/незагруженного юнита — штатная тишина:
+		// останавливать нечего. WARNING только за реальный сбой живого юнита.
+		if stopRes.Err != nil && !unitAbsent(stopRes.Stderr) {
+			stopRes.LogWarnIfErr("WATCHER", "UNIT_STOP", "event=systemd.watcher_stop_failed")
+		}
+		// Бут-топология по декларации: сервер выключен → юнит не грузится при ребуте.
+		disRes := sys.RunTimeout(10*time.Second, "systemctl", "disable", "agld_watcher.service")
+		if disRes.Err != nil && !unitAbsent(disRes.Stderr) {
+			disRes.LogWarnIfErr("WATCHER", "UNIT_DISABLE", "event=systemd.watcher_disable_failed")
+		}
 		sys.LogAction("WATCHER", "UNIT_STOPPED_BY_CONFIG", "INFO",
 			i18n.TrEvent("watcher.unit_stopped_by_config"))
 		return
@@ -1011,6 +1020,9 @@ func SyncWatcherUnit() {
 	// Юнит отсутствует → создать; присутствует → проверить свежесть шаблона.
 	// v8.4.7: путь берём из константы пакета (единая точка истины с port_move_protocol.go).
 	_ = ensureWatcherUnit()
+	// v9.1.1 (W7): свежий файл юнита обязан быть известен systemd до start/enable.
+	reloadRes := sys.RunTimeout(10*time.Second, "systemctl", "daemon-reload")
+	reloadRes.LogWarnIfErr("WATCHER", "UNIT_RELOAD", "event=systemd.daemon_reload_failed")
 	if data, errRead := os.ReadFile(watcherUnitPath); errRead == nil {
 		if !strings.Contains(string(data), "Restart=on-failure") {
 			// R-4a: слепых игноров не держим — сбой миграции виден в журнале.
@@ -1032,6 +1044,17 @@ func SyncWatcherUnit() {
 		sys.LogAction("WATCHER", "UNIT_ENSURED", "SUCCESS",
 			i18n.TrEvent("watcher.unit_ensured"))
 	}
+	// v9.1.1 (W7): бут-топология по декларации: сервер включён → юнит переживает ребут.
+	enableRes := sys.RunTimeout(10*time.Second, "systemctl", "enable", "agld_watcher.service")
+	if enableRes.Err != nil && !unitAbsent(enableRes.Stderr) {
+		enableRes.LogWarnIfErr("WATCHER", "UNIT_ENABLE", "event=systemd.watcher_enable_failed")
+	}
+}
+
+// unitAbsent трактует ответ systemd «not loaded / not found» как отсутствие объекта,
+// а не сбой действия: останавливать или включать нечего — штатная тишина (W7).
+func unitAbsent(stderr string) bool {
+	return strings.Contains(stderr, "not loaded") || strings.Contains(stderr, "not found")
 }
 
 // === v8.4.7: ЭКСПОРТИРОВАННЫЕ ОБЁРТКИ ДЛЯ main.go ===

@@ -36,11 +36,11 @@ func init() {
 			"web_rescue.tls_cert_generated": "Сгенерирован самоподписанный TLS-сертификат (ECDSA P-256, 10 лет). SHA-256 отпечаток для пиннинга: %s",
 
 			// --- internal/armor/web_rescue_server.go ---
-			"web_rescue.ufw_gate_open":          "Открыт UFW-гейт канала веб-стука: порт %d",
+			"web_rescue.ufw_gate_open":          "Открыт UFW-гейт HTTPS-сервера: порт %d.",
 			"web_rescue.tls_fail_closed":        "TLS-сертификат недоступен: %v. Сервер веб-стука НЕ запущен (fail closed). Ретрай на следующем тике.",
 			"web_rescue.server_fail":            "Сбой HTTPS-сервера веб-стука: %v",
 			"web_rescue.server_start":           "Автономный HTTPS-сервер веб-стука запущен на порту %d (TLS 1.2+)",
-			"web_rescue.ufw_gate_closed":        "Гейт UFW веб-стука снят: порт %d",
+			"web_rescue.ufw_gate_closed":        "Закрыт UFW-гейт HTTPS-сервера: порт %d.",
 			"web_rescue.signal_write_fail":      "Не удалось записать файл сигнала: %v",
 			"web_rescue.signal_written":         "Файл сигнала записан (0600). IP: %s. Воркер подхватит на следующем тике.",
 			"web_rescue.bruteforce_lockout":     "Пять неудачных попыток пароля подряд — канал веб-стука заблокирован на 60 секунд.",
@@ -70,7 +70,7 @@ func init() {
 			"watcher.web_knock_processed":    "Веб-стук обработан. IP: %s, Порт: %s. UFW правило интегрировано.",
 			"watcher.unit_stale_rewritten":   "Юнит вотчера мигрирован: Restart=always заменён на on-failure. Петля рестартов устранена.",
 			"watcher.unit_ensured":           "Юнит вотчера поднят: хотя бы один тумблер (WebServerEnabled/WebRescueEnabled) включён.",
-			"watcher.unit_stopped_by_config": "Юнит вотчера не активен: оба тумблера выключены.",
+			"watcher.unit_stopped_by_config": "Юнит вотчера не активен: веб-сервер выключен по декларации.",
 
 			// --- v8.4.7: Канал спасения (трёхфакторный статус) ---
 			"rescue.activating":              "Активация канала спасения: проверка трёх переменных.",

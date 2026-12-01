@@ -36,11 +36,11 @@ func init() {
 			"web_rescue.tls_cert_generated": "Generated self-signed TLS certificate (ECDSA P-256, 10 years). SHA-256 fingerprint for pinning: %s",
 
 			// --- internal/armor/web_rescue_server.go ---
-			"web_rescue.ufw_gate_open":          "Web rescue UFW gate opened: port %d",
+			"web_rescue.ufw_gate_open":          "HTTPS server UFW gate opened: port %d.",
 			"web_rescue.tls_fail_closed":        "TLS certificate unavailable: %v. Web rescue server NOT started (fail closed). Retry on next tick.",
 			"web_rescue.server_fail":            "Web rescue HTTPS server failure: %v",
 			"web_rescue.server_start":           "Autonomous web rescue HTTPS server started on port %d (TLS 1.2+)",
-			"web_rescue.ufw_gate_closed":        "Web rescue UFW gate removed: port %d",
+			"web_rescue.ufw_gate_closed":        "HTTPS server UFW gate closed: port %d.",
 			"web_rescue.signal_write_fail":      "Failed to write signal file: %v",
 			"web_rescue.signal_written":         "Signal file written (0600). IP: %s. Worker will pick up on next tick.",
 			"web_rescue.bruteforce_lockout":     "Five consecutive failed password attempts — web rescue channel locked for 60 seconds.",
@@ -70,7 +70,7 @@ func init() {
 			"watcher.web_knock_processed":    "Web knock processed. IP: %s, Port: %s. UFW rule injected.",
 			"watcher.unit_stale_rewritten":   "The watcher unit has been migrated: `Restart=always` has been replaced with `on-failure`. The restart loop has been resolved.",
 			"watcher.unit_ensured":           "The watcher unit is up: at least one toggle (WebServerEnabled/WebRescueEnabled) is enabled.",
-			"watcher.unit_stopped_by_config": "The watcher unit is not active: both toggle switches are turned off.",
+			"watcher.unit_stopped_by_config": "Watcher unit is not active: web server is disabled by declaration.",
 
 			// --- v8.4.7: Rescue channel (three-factor status) ---
 			"rescue.activating":              "Rescue channel activation: checking three variables.",
