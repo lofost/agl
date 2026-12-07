@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -64,11 +65,18 @@ type database struct {
 
 var (
 	current   atomic.Pointer[database]
-	retired   atomic.Pointer[database] // предыдущий снимок: fd живёт до следующей замены
 	startOnce = new(sync.Once)
 	cfgMu     sync.Mutex
 	activeCfg Config
+
+	// Отложенное освобождение предыдущего снимка: grace-окно вместо суток.
+	retireMu    sync.Mutex
+	retireOld   *database
+	retireTimer *time.Timer
 )
+
+// retireGrace — окно на завершение in-flight ReadAt перед закрытием старого fd.
+const retireGrace = 10 * time.Second
 
 func logf(cfg Config, event, level, msg string) {
 	if cfg.Log != nil {
@@ -105,10 +113,46 @@ func Start(cfg Config) {
 
 // swap — атомарная горячая замена. fd ушедшего снимка закрываем на следующем
 // обновлении (grace в целый цикл): in-flight pread завершаются за микросекунды.
+// swap публикует новый снимок; предыдущий освобождается через retireGrace.
+// Сутки удержания держали удалённый geo.bin (блоки диска не освобождались)
+// и дублировали pool/country в heap. Поля снимка НЕ зануляем: читатель может
+// держать указатель. Close конкурентен с ReadAt и вернёт ошибку → заглушка.
 func swap(db *database) {
 	old := current.Swap(db)
-	if r := retired.Swap(old); r != nil && r.file != nil {
-		r.file.Close()
+
+	retireMu.Lock()
+	defer retireMu.Unlock()
+
+	if retireTimer != nil {
+		retireTimer.Stop()
+		retireTimer = nil
+	}
+	if retireOld != nil {
+		closeSnapshot(retireOld)
+		retireOld = nil
+	}
+	if old == nil {
+		return
+	}
+	retireOld = old
+	retireTimer = time.AfterFunc(retireGrace, func() {
+		retireMu.Lock()
+		if retireOld != nil {
+			closeSnapshot(retireOld)
+			retireOld = nil
+		}
+		retireTimer = nil
+		retireMu.Unlock()
+		// Слайсы стали недостижимы — возвращаем страницы ядру.
+		debug.FreeOSMemory()
+	})
+}
+
+// closeSnapshot закрывает fd снимка. Слайсы pool/country соберёт GC,
+// когда снимок станет недостижим (retireOld = nil).
+func closeSnapshot(db *database) {
+	if db.file != nil {
+		_ = db.file.Close()
 	}
 }
 
@@ -151,12 +195,19 @@ func ReloadIfChanged() bool {
 
 // ResetForTest — сброс синглтона. ТОЛЬКО ДЛЯ ТЕСТОВ.
 func ResetForTest() {
-	if db := current.Swap(nil); db != nil && db.file != nil {
-		db.file.Close()
+	if db := current.Swap(nil); db != nil {
+		closeSnapshot(db)
 	}
-	if db := retired.Swap(nil); db != nil && db.file != nil {
-		db.file.Close()
+	retireMu.Lock()
+	if retireTimer != nil {
+		retireTimer.Stop()
+		retireTimer = nil
 	}
+	if retireOld != nil {
+		closeSnapshot(retireOld)
+		retireOld = nil
+	}
+	retireMu.Unlock()
 	startOnce = new(sync.Once)
 }
 
