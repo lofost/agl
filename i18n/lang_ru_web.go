@@ -122,13 +122,11 @@ func init() {
 		OverviewTablePhase:      "Фаза (Алг.3)",
 		OverviewTablePrediction: "Прогноз (Алг.4)",
 		OverviewTableDrift:      "Дрейф (Алг.2)",
-		OverviewTableSubject:    "Субъект",
-		OverviewDossier:         "ДОСЬЕ",
 
 		// -- internal/webpanel/templates/dashboard_profile_detail.html (HTML) --
 		ProfileDetailDossier:              "Досье актора:",
 		ProfileDetailReportUpdated:        "Отчёт обновлён:",
-		ProfileDetailBackToOverview:       "Назад к обзору",
+		ProfileDetailBack:                 "Назад",
 		ProfileDetailTimeCoverage:         "Временной охват (время = лог)",
 		ProfileDetailLastActivity:         "Последняя активность:",
 		ProfileDetailHoldDuration:         "Длительность удержания:",

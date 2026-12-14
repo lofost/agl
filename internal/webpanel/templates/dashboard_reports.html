@@ -194,7 +194,7 @@
                 {{ range $i, $ip := .IPs }}
                 <tr>
                     <td>{{ add $i 1 }}</td>
-                    <td><code><agl-private>{{ $ip.IP }}</agl-private></code></td>
+                    <td><a href="{{$.Prefix}}dashboard/ip/{{$ip.IP}}" class="profile-link"><code><agl-private>{{ $ip.IP }}</agl-private></code></a></td>
                     <td>{{ if $ip.Country }}{{ $ip.Country }}{{ else }}—{{ end }}</td>
                     <td><agl-private>{{ $ip.Trap }}</agl-private></td>
                     <td>{{ $ip.Events }}</td>
@@ -351,12 +351,16 @@
                     })
                 });
 
-                // 4. Таблица IP
-                rebuildTable('ipsTableBody', data.ips, 12, (tr, ip, i) => {
+                    // 4. Таблица IP (IP → резолвер досье: ID профиля в данных отчёта нет)
+                    rebuildTable('ipsTableBody', data.ips, 12, (tr, ip, i) => {
                     const tdIP = document.createElement('td');
+                    const ipLink = document.createElement('a');
+                    ipLink.href = '/' + prefix + 'dashboard/ip/' + encodeURIComponent(ip.ip);
+                    ipLink.className = 'profile-link';
                     const code = document.createElement('code');
                     code.appendChild(privEl(ip.ip));
-                    tdIP.appendChild(code);
+                    ipLink.appendChild(code);
+                    tdIP.appendChild(ipLink);
                     tr.appendChild(tdIP);
 
                     tr.appendChild(cellText(ip.country));
@@ -378,7 +382,7 @@
 
                     // Новые поля: Дисперсия IAT и Сетевые аномалии
                     tr.appendChild(cellText(ip.iat_dispersion === '—' ? '—' : ip.iat_dispersion + ' ' + window.AGL_I18N.SharedUnitMs));
-                    tr.appendChild(cellPriv(ip.retrans + ' / ' + ip.probes));
+                    tr.appendChild(cellPriv(ip.anomalies));
 
                     tr.appendChild(cellText(ip.last_seen, 'text-muted'));
                     tr.insertBefore(cellText(i + 1), tr.firstChild);

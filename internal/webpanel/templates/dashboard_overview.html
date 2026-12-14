@@ -114,14 +114,13 @@
                         <th>{{.Translation.OverviewTablePhase}}</th>
                         <th>{{.Translation.OverviewTablePrediction}}</th>
                         <th>{{.Translation.OverviewTableDrift}}</th>
-                        <th>{{.Translation.OverviewTableSubject}}</th>
                     </tr>
                 </thead>
                 <tbody id="profilesTableBody">
                     {{ range .Profiles }}
                     <tr>
                         <td>{{ .LastEventTime.Format "15:04:05" }}</td>
-                        <td><code><agl-private>{{ .PrimaryIP }}</agl-private></code></td>
+                        <td><a href="{{$.Prefix}}dashboard/profile/{{.ID}}" class="profile-link"><code><agl-private>{{ .PrimaryIP }}</agl-private></code></a></td>
                         <td>{{ .EventCount }}</td>
                         <td>
                             {{ $b := .DominantBehavior }}
@@ -138,7 +137,6 @@
                         <td class="prediction-text">{{ if .PredictedVector }}{{ .PredictedVector }}{{ else }}—{{ end }}
                         </td>
                         <td>{{ if .TokenDriftValid }}{{ .TokenDriftMs }} {{$.Translation.SharedUnitMs}}{{ else }}—{{ end }}</td>
-                        <td><a href="{{$.Prefix}}dashboard/profile/{{.ID}}" class="profile-link">{{$.Translation.OverviewDossier}}</a></td>
                     </tr>
                     {{ end }}
                 </tbody>
@@ -245,7 +243,7 @@
                     if (profiles.length === 0) {
                         const tr = document.createElement('tr');
                         const td = document.createElement('td');
-                        td.colSpan = 10;
+                        td.colSpan = 9;
                         td.className = 'text-muted';
                         td.textContent = window.AGL_I18N.SharedNoActiveProfiles;
                         tr.appendChild(td);
@@ -283,7 +281,7 @@
                             // ====================================================
                             // ПОРЯДОК ЯЧЕЕК ДОЛЖЕН СТРОГО СОВПАДАТЬ С <thead>:
                             // ВРЕМЯ | IP | СОБЫТИЙ | ТИП | ПЛАН | ФАКТ |
-                            // ФАЗА | ПРОГНОЗ | ДРЕЙФ | СУБЪЕКТ
+                            // ФАЗА | ПРОГНОЗ | ДРЕЙФ
                             // При изменении заголовков — синхронно править здесь!
                             // ====================================================
 
@@ -292,13 +290,18 @@
                             tdTime.textContent = p.last_event_time;
                             tr.appendChild(tdTime);
 
-                            // 2. IP
+                            // 2. IP — ссылка на досье этой строки (ID есть в контексте → прямой переход,
+                            // без резолвера: гарантия «что кликнул — то и открыл»).
                             const tdIP = document.createElement('td');
+                            const ipLink = document.createElement('a');
+                            ipLink.href = '/' + prefix + 'dashboard/profile/' + p.id;
+                            ipLink.className = 'profile-link';
                             const code = document.createElement('code');
                             const privIP = document.createElement('agl-private');
                             privIP.textContent = p.primary_ip || '—';
                             code.appendChild(privIP);
-                            tdIP.appendChild(code);
+                            ipLink.appendChild(code);
+                            tdIP.appendChild(ipLink);
                             tr.appendChild(tdIP);
 
                             // 3. СОБЫТИЙ
@@ -359,15 +362,6 @@
                             const tdDrift = document.createElement('td');
                             tdDrift.textContent = p.token_drift_valid ? p.token_drift_ms + ' ' + window.AGL_I18N.SharedUnitMs : '—';
                             tr.appendChild(tdDrift);
-
-                            // 10. СУБЪЕКТ
-                            const tdDossier = document.createElement('td');
-                            const link = document.createElement('a');
-                            link.href = '/' + prefix + 'dashboard/profile/' + p.id;
-                            link.className = 'profile-link';
-                            link.textContent = window.AGL_I18N.OverviewDossier;
-                            tdDossier.appendChild(link);
-                            tr.appendChild(tdDossier);
 
                             fragment.appendChild(tr);
                         });

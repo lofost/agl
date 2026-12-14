@@ -184,14 +184,21 @@ func TestRenderSIEMTemplate(t *testing.T) {
 		"Detections":   dets,
 		"ProxyCount":   1,
 		"SpoofCount":   0,
-		"ProxyDetails": []warningLine{{Subject: "1.2.3.4 (Indonesia)", Facts: "событий с аномалией: 12; средний RTT: 48 мс"}},
+		"ProxyDetails": []warningLine{{IP: "1.2.3.4", Country: "Indonesia", Facts: "событий с аномалией: 12; средний RTT: 48 мс"}},
 		"SpoofDetails": nil,
 	}
 	if err := panelTmpl.ExecuteTemplate(&buf, "dashboard_siem_core", data); err != nil {
 		t.Fatalf("execute dashboard_siem_core: %v", err)
 	}
 	out := buf.String()
-	for _, want := range []string{"1.2.3.4", "Indonesia", "событий с аномалией: 12"} {
+	for _, want := range []string{
+		"1.2.3.4", "Indonesia", "событий с аномалией: 12",
+		// Маркеры навигации (mutation-дисциплина): IP — ссылка на резолвер
+		// под privacy-обёрткой; страна карточки — отдельный приватный элемент.
+		// Уберут обёртку или ссылку — тест упадёт.
+		`<a href="test/dashboard/ip/1.2.3.4" class="profile-link"><code><agl-private>1.2.3.4</agl-private></code></a>`,
+		"<agl-private>(Indonesia)</agl-private>",
+	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("siem output missing %q (warning without facts?)", want)
 		}

@@ -7,7 +7,7 @@
     <div class="card-header-row">
         <h2 class="mb-0 wbrk">{{.Translation.ProfileDetailDossier}} <code class="text-green">{{ .Profile.ID }}</code> <span class="text-muted">/</span> <code><agl-private><span id="profilePrimaryIP">{{ .Profile.PrimaryIP }}</span></agl-private></code>{{ if gt .Profile.UniqueIPCount 1 }} <span class="text-muted">(+{{ .Profile.UniqueIPCount }} {{.Translation.ProfileDetailTotal}})</span>{{ end }}</h2>
         <span id="reportUpdateTime">{{.Translation.ProfileDetailReportUpdated}} {{ .ServerTime }}</span>
-        <a href="{{.Prefix}}dashboard/overview" class="nav-link">&larr; {{.Translation.ProfileDetailBackToOverview}}</a>
+        <a href="{{.Prefix}}dashboard/overview" class="nav-link js-back">&larr; {{.Translation.ProfileDetailBack}}</a>
     </div>
 
     <!-- Основная информация -->
@@ -328,7 +328,7 @@
     <div class="card">
         <h2>{{.Translation.ProfileDetailNotFound}}</h2>
         <p class="text-muted">{{.Translation.ProfileDetailNotFoundDesc}}</p>
-        <a href="{{.Prefix}}dashboard/overview" class="link-green">&larr; {{.Translation.ProfileDetailBackToOverview}}</a>
+        <a href="{{.Prefix}}dashboard/overview" class="link-green js-back">&larr; {{.Translation.ProfileDetailBack}}</a>
     </div>
     {{ end }}
 
@@ -337,7 +337,20 @@
         // АВТООБНОВЛЕНИЕ ДОСЬЕ АКТОРА (Без моргания)
         // ==========================================================================
         window.addEventListener('agl:autorefresh', () => {
-            updateProfileSilent();
+        updateProfileSilent();
+        });
+
+        // Кнопка "Назад": возврат по истории сессии; если истории нет
+        // (новая вкладка, прямой URL, закладка) — штатный переход по href на обзор.
+        // Модификаторы не перехватываем: Cmd/Ctrl+клик браузер откроет сам.
+        document.querySelectorAll('.js-back').forEach(link => {
+        link.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        if (window.history.length > 1) {
+        e.preventDefault();
+        window.history.back();
+        }
+        });
         });
 
         // ==========================================================================

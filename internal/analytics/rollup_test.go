@@ -54,3 +54,21 @@ func TestRollupStolenTime(t *testing.T) {
 		t.Fatalf("stolen time mismatch across periods: %+v", st)
 	}
 }
+
+// TestTopCloseReasonDeterministic сторожит tie-break: при равенстве голосов
+// результат обязан быть стабильным между вызовами (лексически меньший код).
+// Старый код без tie-break проваливал этот тест с вероятностью ~1-2^-100.
+func TestTopCloseReasonDeterministic(t *testing.T) {
+	tied := map[string]uint64{"FIN": 1, "TIMEOUT": 1}
+	for i := 0; i < 100; i++ {
+		if got := topCloseReason(tied); got != "FIN" {
+			t.Fatalf("tie-break unstable: got %q, want FIN (iteration %d)", got, i)
+		}
+	}
+	if got := topCloseReason(map[string]uint64{}); got != "—" {
+		t.Fatalf("empty map: got %q, want —", got)
+	}
+	if got := topCloseReason(map[string]uint64{"FIN": 1, "TIMEOUT": 3}); got != "TIMEOUT" {
+		t.Fatalf("clear winner: got %q, want TIMEOUT", got)
+	}
+}

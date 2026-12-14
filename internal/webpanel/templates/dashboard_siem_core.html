@@ -43,7 +43,7 @@
                             <summary>{{$.Translation.SharedShow}} ({{ add (len $det.IPsInvolved) (len $det.Evidence) }})</summary>
                             <ul class="details-list">
                                 {{ range $ip := $det.IPsInvolved }}
-                                <li><code><agl-private>{{ $ip }}</agl-private></code>{{ with index $det.CountryByIP $ip
+                                <li><a href="{{$.Prefix}}dashboard/ip/{{ $ip }}" class="profile-link"><code><agl-private>{{ $ip }}</agl-private></code></a>{{ with index $det.CountryByIP $ip
                                     }} —
                                     <agl-private>{{ . }}</agl-private>{{ end }}
                                 </li>
@@ -90,8 +90,8 @@
             <ul id="proxyDetailsList" class="list-unstyled" style="margin-top: 12px;">
                 {{ range .ProxyDetails }}
                 <li class="list-item-sm">
-                    <code><agl-private>{{ .Subject }}</agl-private></code>
-                    <div class="text-muted" style="font-size: 11px; margin-top: 2px;">{{ .Facts }}</div>
+                <a href="{{$.Prefix}}dashboard/ip/{{ .IP }}" class="profile-link"><code><agl-private>{{ .IP }}</agl-private></code></a>{{ if .Country }} <agl-private>({{ .Country }})</agl-private>{{ end }}
+                <div class="text-muted" style="font-size: 11px; margin-top: 2px;">{{ .Facts }}</div>
                 </li>
                 {{ end }}
             </ul>
@@ -212,11 +212,15 @@
                             if (det.ips_involved) {
                                 det.ips_involved.forEach(ip => {
                                     const li = document.createElement('li');
+                                    const ipLink = document.createElement('a');
+                                    ipLink.href = '/' + prefix + 'dashboard/ip/' + encodeURIComponent(ip);
+                                    ipLink.className = 'profile-link';
                                     const code = document.createElement('code');
                                     const privIP = document.createElement('agl-private');
                                     privIP.textContent = ip;
                                     code.appendChild(privIP);
-                                    li.appendChild(code);
+                                    ipLink.appendChild(code);
+                                    li.appendChild(ipLink);
 
                                     const country = det.country_by_ip ? det.country_by_ip[ip] : null;
                                     if (country) {
@@ -293,14 +297,25 @@
                 
                 // Если details - массив (даже пустой), обновляем список
                 if (Array.isArray(details) && details.length > 0) {
+                    const pathParts = window.location.pathname.split('/');
+                    const prefix = pathParts[1] ? pathParts[1] + '/' : '';
                     details.forEach(d => {
                         const li = document.createElement('li');
                         li.className = 'list-item-sm';
+                        const ipLink = document.createElement('a');
+                        ipLink.href = '/' + prefix + 'dashboard/ip/' + encodeURIComponent(d.ip);
+                        ipLink.className = 'profile-link';
                         const code = document.createElement('code');
                         const priv = document.createElement('agl-private');
-                        priv.textContent = d.subject;
+                        priv.textContent = d.ip;
                         code.appendChild(priv);
-                        li.appendChild(code);
+                        ipLink.appendChild(code);
+                        li.appendChild(ipLink);
+                        if (d.country) {
+                        const privCountry = document.createElement('agl-private');
+                        privCountry.textContent = ' (' + d.country + ')';
+                        li.appendChild(privCountry);
+}
 
                         const div = document.createElement('div');
                         div.className = 'text-muted';

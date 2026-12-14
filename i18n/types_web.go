@@ -125,13 +125,11 @@ type PanelTranslation struct {
 	OverviewTablePhase      string // "Фаза (Алг.3)"
 	OverviewTablePrediction string // "Прогноз (Алг.4)"
 	OverviewTableDrift      string // "Дрейф (Алг.2)"
-	OverviewTableSubject    string // "Субъект"
-	OverviewDossier         string // "ДОСЬЕ"
 
 	// -- internal/webpanel/templates/dashboard_profile_detail.html (HTML) --
 	ProfileDetailDossier              string // "Досье актора:"
 	ProfileDetailReportUpdated        string // "Отчёт обновлён:"
-	ProfileDetailBackToOverview       string // "Назад к обзору"
+	ProfileDetailBack                 string // "Назад"
 	ProfileDetailTimeCoverage         string // "Временной охват (время = лог)"
 	ProfileDetailLastActivity         string // "Последняя активность:"
 	ProfileDetailHoldDuration         string // "Длительность удержания:"

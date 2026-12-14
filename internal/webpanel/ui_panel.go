@@ -143,7 +143,10 @@ func getProfilesJSON(manager *analytics.ProfileManager, limit int) []profileView
 		primaryIP := ""
 		maxCount := 0
 		for ip, count := range p.IPCounts {
-			if count > maxCount {
+			// Tie-break идентичен методу ActorProfile.PrimaryIP():
+			// при равенстве счётчиков — лексически меньший IP.
+			// Иначе Go-рендер (метод) и JS-обновление (DTO) расходились бы.
+			if count > maxCount || (count == maxCount && ip < primaryIP) {
 				maxCount = count
 				primaryIP = ip
 			}
@@ -505,9 +508,11 @@ func renderDashboardReports(w http.ResponseWriter, templateName string, prefix s
 }
 
 // warningLine — одна строка фактической нагрузки предупреждения:
-// субъект (адрес со страной) и основание (доказательства детекции).
+// IP (ссылка на досье через резолвер), страна и основание (доказательства).
+// IP и страна раздельны: склеенный "IP (страна)" для ссылки не годится.
 type warningLine struct {
-	Subject string `json:"subject"`
+	IP      string `json:"ip"`
+	Country string `json:"country"`
 	Facts   string `json:"facts"`
 }
 
@@ -521,12 +526,9 @@ func buildWarningLines(dets []analytics.BotnetDetection, limit int) []warningLin
 			if len(out) >= limit {
 				return out
 			}
-			subj := ip
-			if c, ok := d.CountryByIP[ip]; ok && c != "" {
-				subj += " (" + c + ")"
-			}
 			out = append(out, warningLine{
-				Subject: subj,
+				IP:      ip,
+				Country: d.CountryByIP[ip],
 				Facts:   strings.Join(d.Evidence, "; "),
 			})
 		}

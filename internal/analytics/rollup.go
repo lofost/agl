@@ -1315,22 +1315,16 @@ func dominantCountry(votes map[string]uint64) string {
 	return best
 }
 
+// topCloseReason возвращает доминирующую причину закрытия.
+// Делегирует topCountKey: при равенстве голосов побеждает лексически
+// меньший код — детерминизм вывода (единая доктрина с dominantCountry).
+// Без tie-break победитель зависел от случайного порядка обхода map
+// и менялся между рендерами даже без новых событий.
 func topCloseReason(cr map[string]uint64) string {
-	if len(cr) == 0 {
-		return "—"
+	if key := topCountKey(cr); key != "" {
+		return key
 	}
-	top := ""
-	var topCount uint64
-	for k, v := range cr {
-		if v > topCount {
-			topCount = v
-			top = k
-		}
-	}
-	if top == "" {
-		return "—"
-	}
-	return top
+	return "—"
 }
 
 // BuildStolenTime возвращает утилизированное время ботнета по периодам.

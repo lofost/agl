@@ -122,13 +122,11 @@ func init() {
 		OverviewTablePhase:      "Phase (Alg.3)",
 		OverviewTablePrediction: "Prediction (Alg.4)",
 		OverviewTableDrift:      "Drift (Alg.2)",
-		OverviewTableSubject:    "Subject",
-		OverviewDossier:         "DOSSIER",
 
 		// -- internal/webpanel/templates/dashboard_profile_detail.html (HTML) --
 		ProfileDetailDossier:              "Actor Dossier:",
 		ProfileDetailReportUpdated:        "Report updated:",
-		ProfileDetailBackToOverview:       "Back to overview",
+		ProfileDetailBack:                 "Back",
 		ProfileDetailTimeCoverage:         "Time coverage (time = log)",
 		ProfileDetailLastActivity:         "Last activity:",
 		ProfileDetailHoldDuration:         "Hold duration:",

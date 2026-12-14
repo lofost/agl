@@ -12,6 +12,7 @@ package webpanel
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -123,6 +124,61 @@ func panel404Stub(w http.ResponseWriter, r *http.Request) {
     </div>
 </body>
 </html>`))
+}
+
+// renderProfileDetail рендерит страницу досье актора (dashboard_profile_detail).
+//
+// Общий рендер для двух маршрутов:
+//   - dashboard/profile/{id} — открытие по идентификатору;
+//   - dashboard/ip/{ip}      — заглушка "не найдено" (found=false).
+//
+// ВАЖНО: в шаблон передаём УКАЗАТЕЛЬ на профиль.
+// Методы ActorProfile (TopIPs, UniqueIPCount, AvgPlannedHoldSec и др.) имеют
+// pointer-receiver; значение, полученное из map, не addressable, и шаблон
+// не видит такие методы — ExecuteTemplate прерывался ошибкой.
+func renderProfileDetail(w http.ResponseWriter, prefix string, profile analytics.ActorProfile, found bool) {
+	// Определяем витринную локацию для единого форматирования времени.
+	loc := time.Local
+	if tz := config.C.WebPanelTimezone; tz != "" {
+		if tz == "UTC" {
+			loc = time.UTC
+		} else if tz != "local" {
+			if loaded, err := time.LoadLocation(tz); err == nil {
+				loc = loaded
+			}
+		}
+	}
+	serverTime := time.Now().In(loc).Format("02.01.2006 15:04:05")
+
+	// Словарь веб-панели: шапка (Nav*, Aria*, Title*) и контент страницы.
+	panelTranslation := i18n.GetPanelTranslation(config.C.Lang)
+
+	// Доли стран считаем только для найденного профиля:
+	// CountryGlobalShares строит 30-дневный отчёт по странам — на заглушке
+	// "не найдено" это лишняя работа (шаблон использует доли только при Found).
+	var countryShares []map[string]interface{}
+	if found {
+		countryShares = profile.CountryGlobalShares(10)
+	}
+
+	data := map[string]interface{}{
+		"Prefix":              prefix,
+		"CurrentPagePath":     "dashboard/profile",
+		"Profile":             &profile,
+		"CountryGlobalShares": countryShares,
+		"Found":               found,
+		"Version":             buildinfo.Version,
+		"ServerTime":          serverTime, // Момент формирования страницы (витринная локация)
+		// Словарь веб-панели: доступен шаблонам как {{.Translation.*}}.
+		"Translation": panelTranslation,
+		// JSON-словарь для JavaScript (i18n).
+		"TranslationJSON": toJSON(panelTranslation),
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := panelTmpl.ExecuteTemplate(w, "dashboard_profile_detail", data); err != nil {
+		http.Error(w, panelTranslation.ErrorTemplateExecution, http.StatusInternalServerError)
+	}
 }
 
 // RegisterRoutes монтирует все маршруты панели аналитики в переданный mux.
@@ -301,48 +357,70 @@ func RegisterRoutes(mux *http.ServeMux, store *analytics.Store, manager *analyti
 			return
 		}
 
-		// Ищем профиль
+		// Ищем профиль и рендерим досье общим хелпером.
 		profile, ok := manager.ProfileByID(profileID)
+		renderProfileDetail(w, prefix, profile, ok)
+	})
 
-		// Определяем витринную локацию для единого форматирования времени
-		loc := time.Local
-		if tz := config.C.WebPanelTimezone; tz != "" {
-			if tz == "UTC" {
-				loc = time.UTC
-			} else if tz != "local" {
-				if loaded, err := time.LoadLocation(tz); err == nil {
-					loc = loaded
-				}
+	// 1.6.2. Резолвер: досье по IP-адресу.
+	//
+	// Назначение: клик по IP в любом блоке панели (обзор, отчёты, SIEM, досье)
+	// открывает досье актора, даже если у страницы нет ID профиля.
+	//
+	// ПРАВИЛО ВЫБОРА (задокументировано; возможны редкие искажения):
+	// Один IP может быть связан с НЕСКОЛЬКИМИ профилями: разные стеки в разное
+	// время, пересоздание после TTL, надгробия MERGED. Открываем САМЫЙ СВЕЖИЙ
+	// не-MERGED профиль. ProfilesByIP сортирует по LastSeen (убыв.), при равенстве
+	// по ID — порядок детерминированный. В массовом случае кандидат один, и
+	// резолвер работает как прозрачный переход без искажений.
+	//   - MERGED скрыты: это надгробия, данные перенесены в приёмник. Фильтр
+	//     безопасен: MergeProfiles перепривязывает все фактические IP источника
+	//     к приёмнику (linkIPLocked) — живой профиль гарантированно в наборе.
+	//   - EXPIRED/LOW_CONFIDENCE допустимы: показать историю единственной
+	//     гипотезы честнее, чем отказать.
+	//   - Искажение: при N>1 гипотезах админ попадает на свежайшую; остальные
+	//     доступны через обзор. Страница выбора гипотез — в бэклоге.
+	//
+	// ПОЧЕМУ 302, а не рендер на месте:
+	// JS досье извлекает ID из последнего сегмента URL и поллит api/profile/data.
+	// Редирект на канонический dashboard/profile/{ID} сохраняет автообновление
+	// без правок JS. 302 (не 301): "самый свежий" со временем может смениться.
+	//
+	// Ноль кандидатов: IP мог остаться в rollup-отчёте без профиля (неполный
+	// стек, невалидное время). Рендерим существующую заглушку "Профиль не найден".
+	mux.HandleFunc(prefix+"dashboard/ip/", func(w http.ResponseWriter, r *http.Request) {
+		if !config.C.WebHttpsPanelActive {
+			panel404Stub(w, r)
+			return
+		}
+		if r.Method != http.MethodGet {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
+		rawIP := strings.TrimPrefix(r.URL.Path, prefix+"dashboard/ip/")
+		parsed := net.ParseIP(rawIP)
+		if parsed == nil {
+			http.Error(w, "Invalid IP", http.StatusBadRequest)
+			return
+		}
+
+		// Ищем по сырой строке (ключи индекса = строки из лога),
+		// затем по канонической форме — для IPv6, набранного вручную.
+		candidates := manager.ProfilesByIP(rawIP)
+		if len(candidates) == 0 && parsed.String() != rawIP {
+			candidates = manager.ProfilesByIP(parsed.String())
+		}
+
+		for _, p := range candidates {
+			if p.State != analytics.ProfileStateMerged {
+				http.Redirect(w, r, prefix+"dashboard/profile/"+p.ID, http.StatusFound)
+				return
 			}
 		}
-		serverTime := time.Now().In(loc).Format("02.01.2006 15:04:05")
 
-		// Словарь веб-панели: шапка (Nav*, Aria*, Title*) и контент страницы.
-		panelTranslation := i18n.GetPanelTranslation(config.C.Lang)
-
-		// Формируем данные для шаблона.
-		// ВАЖНО: передаём УКАЗАТЕЛЬ на профиль, а не значение.
-		// Методы ActorProfile (TopIPs, UniqueIPCount, AvgPlannedHoldSec и др.)
-		// имеют pointer-receiver. Значение, полученное из map, не addressable,
-		// и шаблон не видит такие методы — ExecuteTemplate прерывался ошибкой.
-		data := map[string]interface{}{
-			"Prefix":              prefix,
-			"CurrentPagePath":     "dashboard/profile",
-			"Profile":             &profile,
-			"CountryGlobalShares": profile.CountryGlobalShares(10),
-			"Found":               ok,
-			"Version":             buildinfo.Version,
-			"ServerTime":          serverTime, // Момент формирования страницы (витринная локация)
-			// Словарь веб-панели: доступен шаблонам как {{.Translation.*}}.
-			"Translation": panelTranslation,
-			// JSON-словарь для JavaScript (i18n).
-			"TranslationJSON": toJSON(panelTranslation),
-		}
-
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if err := panelTmpl.ExecuteTemplate(w, "dashboard_profile_detail", data); err != nil {
-			http.Error(w, panelTranslation.ErrorTemplateExecution, http.StatusInternalServerError)
-		}
+		// Ноль живых гипотез: честная заглушка на существующем шаблоне.
+		renderProfileDetail(w, prefix, analytics.ActorProfile{}, false)
 	})
 
 	// 1.6.5. Дашборд: Отчёты (блок 1-4)
@@ -633,8 +711,7 @@ func RegisterRoutes(mux *http.ServeMux, store *analytics.Store, manager *analyti
 			CloseReason   string `json:"close_reason"`
 			LastSeen      string `json:"last_seen"`
 			IATDispersion string `json:"iat_dispersion"`
-			Retrans       uint64 `json:"retrans"`
-			Probes        uint64 `json:"probes"`
+			Anomalies     string `json:"anomalies"`
 		}
 		ipRows := make([]ipRowDTO, 0, len(ips))
 		for _, ip := range ips {
@@ -654,11 +731,17 @@ func RegisterRoutes(mux *http.ServeMux, store *analytics.Store, manager *analyti
 			if !ip.LastSeen.IsZero() {
 				lastSeen = ip.LastSeen.Format("02.01 15:04")
 			}
+			// Аномалии: единый формат с Go-шаблоном ("N / M" или "—").
+			// Формат живёт только здесь — JS вставляет строку как есть.
+			anomalies := "—"
+			if ip.TotalRetransSum > 0 || ip.ProbesSum > 0 {
+				anomalies = fmt.Sprintf("%d / %d", ip.TotalRetransSum, ip.ProbesSum)
+			}
 			ipRows = append(ipRows, ipRowDTO{
 				IP: ip.IP, Country: country, Trap: ip.Trap, Events: ip.Events,
 				Hold: analytics.FormatDuration(ip.HoldSumSec), RTT: rtt, DropCount: ip.DropCount,
 				CloseReason: ip.TopCloseReason, LastSeen: lastSeen,
-				IATDispersion: iatDisp, Retrans: ip.TotalRetransSum, Probes: ip.ProbesSum,
+				IATDispersion: iatDisp, Anomalies: anomalies,
 			})
 		}
 
